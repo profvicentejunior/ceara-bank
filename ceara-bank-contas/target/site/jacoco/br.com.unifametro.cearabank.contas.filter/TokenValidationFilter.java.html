@@ -1,0 +1,94 @@
+<?xml version="1.0" encoding="UTF-8"?><!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Strict//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-strict.dtd"><html xmlns="http://www.w3.org/1999/xhtml" lang="pt"><head><meta http-equiv="Content-Type" content="text/html;charset=UTF-8"/><link rel="stylesheet" href="../jacoco-resources/report.css" type="text/css"/><link rel="shortcut icon" href="../jacoco-resources/report.gif" type="image/gif"/><title>TokenValidationFilter.java</title><link rel="stylesheet" href="../jacoco-resources/prettify.css" type="text/css"/><script type="text/javascript" src="../jacoco-resources/prettify.js"></script></head><body onload="window['PR_TAB_WIDTH']=4;prettyPrint()"><div class="breadcrumb" id="breadcrumb"><span class="info"><a href="../jacoco-sessions.html" class="el_session">Sessions</a></span><a href="../index.html" class="el_report">ceara-bank-contas</a> &gt; <a href="index.source.html" class="el_package">br.com.unifametro.cearabank.contas.filter</a> &gt; <span class="el_source">TokenValidationFilter.java</span></div><h1>TokenValidationFilter.java</h1><pre class="source lang-java linenums">package br.com.unifametro.cearabank.contas.filter;
+
+import br.com.unifametro.cearabank.contas.config.AuthContext; 
+import br.com.unifametro.cearabank.contas.dto.seguranca.TokenValidationResponse;
+import jakarta.servlet.FilterChain;
+import jakarta.servlet.ServletException;
+import jakarta.servlet.http.HttpServletRequest;
+import jakarta.servlet.http.HttpServletResponse;
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.http.*;
+import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
+import org.springframework.security.core.context.SecurityContextHolder;
+import org.springframework.stereotype.Component;
+import org.springframework.util.AntPathMatcher;
+import org.springframework.web.client.RestTemplate;
+import org.springframework.web.filter.OncePerRequestFilter;
+
+import java.io.IOException;
+import java.util.Collections;
+
+@Component
+<span class="nc" id="L22">public class TokenValidationFilter extends OncePerRequestFilter {</span>
+
+    @Value(&quot;${microservicos.security.url-validacao-token}&quot;)
+    private String securityServiceValidationUrl; 
+
+<span class="nc" id="L27">    private final RestTemplate restTemplate = new RestTemplate();</span>
+<span class="nc" id="L28">    private final AntPathMatcher pathMatcher = new AntPathMatcher();</span>
+    
+    public static final String USERNAME_ATTRIBUTE = &quot;authenticatedUsername&quot;;
+
+    // Define os caminhos que não precisam de token
+<span class="nc" id="L33">    private static final String[] PUBLIC_URLS = {&quot;/actuator/**&quot;, &quot;/robots[0-9]+\\.txt&quot;};</span>
+
+    @Override
+    protected void doFilterInternal(HttpServletRequest request, HttpServletResponse response, FilterChain filterChain)
+            throws ServletException, IOException {
+
+<span class="nc" id="L39">        String requestURI = request.getRequestURI();</span>
+        
+        // Verifica se é uma rota pública
+<span class="nc bnc" id="L42" title="All 2 branches missed.">        for (String url : PUBLIC_URLS) {</span>
+<span class="nc bnc" id="L43" title="All 2 branches missed.">            if (pathMatcher.match(url, requestURI)) {</span>
+<span class="nc" id="L44">                filterChain.doFilter(request, response); // Passa direto, não valida nada</span>
+<span class="nc" id="L45">                return;</span>
+            }
+        }
+
+<span class="nc" id="L49">        String authHeader = request.getHeader(HttpHeaders.AUTHORIZATION);</span>
+
+<span class="nc bnc" id="L51" title="All 4 branches missed.">        if (authHeader != null &amp;&amp; authHeader.startsWith(&quot;Bearer &quot;)) {</span>
+            try {
+<span class="nc" id="L53">                AuthContext.setToken(authHeader);</span>
+                
+<span class="nc" id="L55">                HttpHeaders headers = new HttpHeaders();</span>
+<span class="nc" id="L56">                headers.set(HttpHeaders.AUTHORIZATION, authHeader);</span>
+<span class="nc" id="L57">                HttpEntity&lt;String&gt; entity = new HttpEntity&lt;&gt;(headers); </span>
+                
+<span class="nc" id="L59">                ResponseEntity&lt;TokenValidationResponse&gt; validationResponse = restTemplate.exchange(</span>
+                    securityServiceValidationUrl, HttpMethod.GET, entity, TokenValidationResponse.class
+                );
+                
+<span class="nc" id="L63">                TokenValidationResponse body = validationResponse.getBody();</span>
+                
+<span class="nc bnc" id="L65" title="All 6 branches missed.">                if (validationResponse.getStatusCode() == HttpStatus.OK &amp;&amp; body != null &amp;&amp; body.isValid()) {</span>
+<span class="nc" id="L66">                    logger.info(&quot;Usuário autenticado com sucesso: &quot; + body.getUsername());</span>
+
+                    
+<span class="nc" id="L69">                    UsernamePasswordAuthenticationToken auth = new UsernamePasswordAuthenticationToken(</span>
+<span class="nc" id="L70">                        body.getUsername(), null, Collections.emptyList());</span>
+<span class="nc" id="L71">                    SecurityContextHolder.getContext().setAuthentication(auth);</span>
+                    
+<span class="nc" id="L73">                    request.setAttribute(USERNAME_ATTRIBUTE, body.getUsername());</span>
+<span class="nc" id="L74">                    filterChain.doFilter(request, response);</span>
+<span class="nc" id="L75">                    return;</span>
+                }
+<span class="nc" id="L77">            } catch (Exception e) {</span>
+<span class="nc" id="L78">                logger.error(&quot;Erro na validação do token para a URI: &quot; + request.getRequestURI(), e);</span>
+<span class="nc" id="L79">                sendUnauthorized(response, &quot;Falha na validação do token: &quot; + e.getMessage());</span>
+<span class="nc" id="L80">                return;</span>
+            } finally {
+<span class="nc" id="L82">                AuthContext.clear();</span>
+            }
+        }
+<span class="nc" id="L85">        sendUnauthorized(response, &quot;Token ausente ou inválido.&quot;);</span>
+<span class="nc" id="L86">    }</span>
+
+    private void sendUnauthorized(HttpServletResponse response, String message) throws IOException {
+<span class="nc" id="L89">        response.setStatus(HttpStatus.UNAUTHORIZED.value());</span>
+<span class="nc" id="L90">        response.setContentType(MediaType.APPLICATION_JSON_VALUE);</span>
+<span class="nc" id="L91">        response.getWriter().write(&quot;{\&quot;status\&quot;: 401, \&quot;message\&quot;: \&quot;&quot; + message + &quot;\&quot;}&quot;);</span>
+<span class="nc" id="L92">    }</span>
+}
+</pre><div class="footer"><span class="right">Created with <a href="http://www.jacoco.org/jacoco">JaCoCo</a> 0.8.11.202310140853</span></div></body></html>

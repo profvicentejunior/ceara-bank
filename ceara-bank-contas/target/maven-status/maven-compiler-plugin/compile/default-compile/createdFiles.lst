@@ -1,0 +1,6 @@
+br\com\unifametro\cearabank\contas\config\AuthContext.class
+br\com\unifametro\cearabank\CearaBankContasApplication.class
+br\com\unifametro\cearabank\contas\config\OpenApiConfig.class
+br\com\unifametro\cearabank\contas\config\RestTemplateConfig$TokenInterceptor.class
+br\com\unifametro\cearabank\contas\config\RestTemplateConfig.class
+br\com\unifametro\cearabank\contas\config\SecurityConfig.class
