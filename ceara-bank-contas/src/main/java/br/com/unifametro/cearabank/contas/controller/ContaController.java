@@ -5,11 +5,14 @@ import br.com.unifametro.cearabank.contas.dto.SaldoResponseDTO;
 import br.com.unifametro.cearabank.contas.service.ContaService;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
+import org.slf4j.MDC;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
+import org.springframework.orm.ObjectOptimisticLockingFailureException;
 import org.springframework.web.bind.annotation.*;
 
 import java.math.BigDecimal;
+import java.util.UUID;
 
 @RestController
 @RequestMapping("/api/v1/contas")
@@ -22,54 +25,76 @@ public class ContaController {
         this.service = service;
     }
 
-    /**
-     * Consulta o saldo de uma conta pelo username. Usado pelo microserviço de Transferência.
-     */
     @Operation(summary = "Consulta Saldo por Username",
                description = "Endpoint interno que retorna o saldo e titular de uma conta.")
     @GetMapping("/saldo/{username}")
     public ResponseEntity<SaldoResponseDTO> consultarSaldo(@PathVariable("username") String username) {
         try {
-            SaldoResponseDTO response = service.consultarSaldo(username);
-            return ResponseEntity.ok(response);
+            return ResponseEntity.ok(service.consultarSaldo(username));
         } catch (IllegalArgumentException e) {
-            // Conta não encontrada
             return ResponseEntity.notFound().build();
         }
     }
 
-    /**
-     * Realiza o débito na conta de origem após validação de saldo. Operação atômica.
-     */
     @Operation(summary = "Realiza Débito Atômico",
                description = "Endpoint interno para debitar o valor de uma conta. Retorna 204 se sucesso.")
     @PostMapping("/debitar")
     public ResponseEntity<Void> processarDebito(
-        @RequestHeader("Idempotency-Key") String idempotencyKey,
-        @RequestBody MovimentacaoRequestDTO request) {
-    try {
-        // Retorna 204 No Content para indicar sucesso sem corpo de resposta
-        service.processarDebito(idempotencyKey, request);
-        return ResponseEntity.noContent().build();
-    } catch (IllegalArgumentException e) {
-        // Erro de negócio (Conta não existe ou Saldo Insuficiente)
-        return ResponseEntity.badRequest().build();
-    } catch (org.springframework.orm.ObjectOptimisticLockingFailureException e) {
-        // Duas requisições simultâneas tentaram mexer na mesma conta
-        return ResponseEntity.status(HttpStatus.CONFLICT).build();
-    } catch (Exception e) {
-        return ResponseEntity.status(HttpStatus.INTERNAL_SERVER_ERROR).build();
+            @RequestHeader("Idempotency-Key") String idempotencyKey,
+            @RequestHeader(value = "X-Correlation-Id", required = false) String correlationId,
+            @RequestHeader(value = "traceparent", required = false) String traceparent,
+            @RequestBody MovimentacaoRequestDTO request) {
+        return executarComRastro(correlationId, traceparent, () -> service.processarDebito(idempotencyKey, request));
     }
-}
-    
-    /**
-     * Endpoint utilitário para adicionar uma conta ao banco de dados (apenas para testes iniciais).
-     */
+
+    @Operation(summary = "Realiza Crédito Atômico",
+               description = "Endpoint interno para creditar o valor de uma conta na SAGA. Retorna 204 se sucesso.")
+    @PostMapping("/creditar")
+    public ResponseEntity<Void> processarCredito(
+            @RequestHeader("Idempotency-Key") String idempotencyKey,
+            @RequestHeader(value = "X-Correlation-Id", required = false) String correlationId,
+            @RequestHeader(value = "traceparent", required = false) String traceparent,
+            @RequestBody MovimentacaoRequestDTO request) {
+        return executarComRastro(correlationId, traceparent, () -> service.processarCredito(idempotencyKey, request));
+    }
+
+    @Operation(summary = "Realiza Estorno Atômico",
+               description = "Endpoint interno de compensação SAGA para estornar o valor de uma conta. Retorna 204 se sucesso.")
+    @PostMapping("/estornar")
+    public ResponseEntity<Void> processarEstorno(
+            @RequestHeader("Idempotency-Key") String idempotencyKey,
+            @RequestHeader(value = "X-Correlation-Id", required = false) String correlationId,
+            @RequestHeader(value = "traceparent", required = false) String traceparent,
+            @RequestBody MovimentacaoRequestDTO request) {
+        return executarComRastro(correlationId, traceparent, () -> service.processarEstorno(idempotencyKey, request));
+    }
+
     @Operation(summary = "Adiciona Conta para Teste (Utilitário)",
                description = "Cria uma conta com saldo inicial para fins de teste e desenvolvimento.")
     @PostMapping("/criarContaTeste")
     public ResponseEntity<String> criarContaTeste(@RequestParam String id, @RequestParam BigDecimal saldoInicial) {
         service.criarContaTeste(id, saldoInicial);
         return ResponseEntity.status(HttpStatus.CREATED).body("Conta " + id + " criada com saldo: " + saldoInicial);
+    }
+
+    private ResponseEntity<Void> executarComRastro(String correlationId, String traceparent, Runnable acao) {
+        String corrId = (correlationId != null && !correlationId.isBlank()) ? correlationId : UUID.randomUUID().toString();
+        MDC.put("correlationId", corrId);
+        if (traceparent != null && !traceparent.isBlank()) {
+            MDC.put("traceparent", traceparent);
+        }
+        try {
+            acao.run();
+            return ResponseEntity.noContent().header("X-Correlation-Id", corrId).build();
+        } catch (IllegalArgumentException e) {
+            return ResponseEntity.badRequest().header("X-Correlation-Id", corrId).build();
+        } catch (ObjectOptimisticLockingFailureException e) {
+            return ResponseEntity.status(HttpStatus.CONFLICT).header("X-Correlation-Id", corrId).build();
+        } catch (Exception e) {
+            return ResponseEntity.status(HttpStatus.INTERNAL_SERVER_ERROR).header("X-Correlation-Id", corrId).build();
+        } finally {
+            MDC.remove("correlationId");
+            MDC.remove("traceparent");
+        }
     }
 }
