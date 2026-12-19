@@ -4,6 +4,7 @@ import br.com.unifametro.cearabank.contas.dto.MovimentacaoRequestDTO;
 import br.com.unifametro.cearabank.contas.dto.SaldoResponseDTO;
 import br.com.unifametro.cearabank.contas.model.Conta;
 import br.com.unifametro.cearabank.contas.repository.ContaRepository;
+import br.com.unifametro.cearabank.contas.repository.IdempotenciaRepository;
 
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -13,17 +14,20 @@ import java.math.BigDecimal;
 import java.util.Optional;
 
 import static org.junit.jupiter.api.Assertions.*;
+import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.*;
 
 class ContaServiceTest {
 
     private ContaRepository repository;
+    private IdempotenciaRepository idempotenciaRepository;
     private ContaService service;
 
     @BeforeEach
     void setUp() {
         repository = mock(ContaRepository.class);
-        service = new ContaService(repository);
+        idempotenciaRepository = mock(IdempotenciaRepository.class);
+        service = new ContaService(repository, idempotenciaRepository);
     }
 
     @Test
@@ -62,9 +66,10 @@ class ContaServiceTest {
         request.setValor(new BigDecimal("200"));
         request.setTipoTransacao("TRANSFERENCIA");
 
+        when(idempotenciaRepository.findById("idem-001")).thenReturn(Optional.empty());
         when(repository.findById("abc")).thenReturn(Optional.of(conta));
 
-        service.processarDebito(request);
+        service.processarDebito("idem-001", request);
 
         assertEquals(new BigDecimal("300"), conta.getSaldo());
         verify(repository).save(conta);
@@ -76,10 +81,11 @@ class ContaServiceTest {
         request.setContaOrigem("inexistente");
         request.setValor(new BigDecimal("100"));
 
+        when(idempotenciaRepository.findById("idem-002")).thenReturn(Optional.empty());
         when(repository.findById("inexistente")).thenReturn(Optional.empty());
 
         Exception exception = assertThrows(IllegalArgumentException.class, () ->
-                service.processarDebito(request));
+                service.processarDebito("idem-002", request));
 
         assertEquals("Conta de origem não encontrada.", exception.getMessage());
     }
@@ -94,10 +100,11 @@ class ContaServiceTest {
         request.setContaOrigem("abc");
         request.setValor(new BigDecimal("200"));
 
+        when(idempotenciaRepository.findById("idem-003")).thenReturn(Optional.empty());
         when(repository.findById("abc")).thenReturn(Optional.of(conta));
 
         Exception exception = assertThrows(IllegalArgumentException.class, () ->
-                service.processarDebito(request));
+                service.processarDebito("idem-003", request));
 
         assertEquals("Saldo insuficiente para o débito.", exception.getMessage());
     }
