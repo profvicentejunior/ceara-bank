@@ -1,40 +1,65 @@
 server:
-  port: 8084 # Usando porta 8084
+  port: ${SERVER_PORT:8084}
 
 spring:
-  # Configuração do PostgreSQL
-  datasource:
-    url: jdbc:postgresql://172.29.96.1:5434/ceara-bank-db
-    username: postgres 
-    password: postgres
-    driver-class-name: org.postgresql.Driver
   application:
-     name: ceara-bank-transfer
+    name: ceara-bank-transfer
+  datasource:
+    url: ${SPRING_DATASOURCE_URL:jdbc:h2:mem:cearabank-transferencia;DB_CLOSE_DELAY=-1;DB_CLOSE_ON_EXIT=FALSE;MODE=PostgreSQL;DEFAULT_NULL_ORDERING=HIGH}
+    username: ${SPRING_DATASOURCE_USERNAME:sa}
+    password: ${SPRING_DATASOURCE_PASSWORD:}
+    driver-class-name: org.h2.Driver
+  h2:
+    console:
+      enabled: true
+      path: /h2-console
   security:
-     enabled: false
-  
-  # Configuração JPA/Hibernate
+    enabled: false
   jpa:
     hibernate:
-      ddl-auto: update 
+      ddl-auto: update
     show-sql: true
     properties:
       hibernate:
         format_sql: true
-        dialect: org.hibernate.dialect.PostgreSQLDialect
+        dialect: org.hibernate.dialect.H2Dialect
 
-# Configuração do Swagger/OpenAPI
 springdoc:
   swagger-ui:
-    path: /swagger-ui.html 
+    path: /swagger-ui.html
   api-docs:
     path: /v3/api-docs
 
-# --- ESTRUTURA RECOMENDADA PELO MAXO (USADA NO SERVICE) ---
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info,circuitbreakers,circuitbreakerevents
+  endpoint:
+    health:
+      show-details: always
+
 microservicos:
   security:
-    # URL completa do endpoint de validação no microserviço de segurança (8081)
-    url-validacao-token: http://localhost:8081/v1/seguranca/validarToken
+    url-validacao-token: ${SECURITY_VALIDATE_URL:http://localhost:8081/v1/seguranca/validarToken}
   contas:
-    # Esta chave (microservicos.contas.url) será injetada no TransferenciaService
-    url: http://localhost:8081/api/v1/contas
+    url: ${CONTAS_BASE_URL:http://localhost:8081/api/v1/contas}
+    connect-timeout-ms: ${CONTAS_CONNECT_TIMEOUT_MS:2000}
+    read-timeout-ms: ${CONTAS_READ_TIMEOUT_MS:5000}
+
+service:
+  notificacao:
+    url: ${NOTIFICACAO_SERVICE_URL:http://localhost:8081}
+
+resilience4j:
+  circuitbreaker:
+    instances:
+      contasService:
+        sliding-window-type: COUNT_BASED
+        sliding-window-size: 10
+        minimum-number-of-calls: 5
+        failure-rate-threshold: 50
+        wait-duration-in-open-state: 15s
+        permitted-number-of-calls-in-half-open-state: 3
+        ignore-exceptions:
+          - java.lang.IllegalArgumentException

@@ -2,44 +2,43 @@ package br.com.unifametro.cearabank.transferencia.service;
 
 import br.com.unifametro.cearabank.transferencia.dto.TransferenciaRequestDTO;
 import br.com.unifametro.cearabank.transferencia.dto.TransferenciaResponseDTO;
-import br.com.unifametro.cearabank.transferencia.dto.contas.MovimentacaoRequestDTO; 
-import br.com.unifametro.cearabank.transferencia.dto.contas.SaldoResponseDTO; 
+import br.com.unifametro.cearabank.transferencia.dto.contas.MovimentacaoRequestDTO;
+import br.com.unifametro.cearabank.transferencia.dto.contas.SaldoResponseDTO;
 import br.com.unifametro.cearabank.transferencia.enums.StatusTransferencia;
 import br.com.unifametro.cearabank.transferencia.model.Transferencia;
 import br.com.unifametro.cearabank.transferencia.repository.TransferenciaRepository;
-
-import org.springframework.beans.factory.annotation.Value; 
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.annotation.Qualifier;
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.http.HttpStatusCode;
 import org.springframework.stereotype.Service;
-import org.springframework.transaction.annotation.Transactional; 
-import org.springframework.web.client.RestClient; 
-import org.springframework.web.client.HttpClientErrorException; 
+import org.springframework.transaction.annotation.Transactional;
+import org.springframework.web.client.HttpClientErrorException;
+import org.springframework.web.client.RestClient;
 
 import java.math.BigDecimal;
 import java.time.LocalDateTime;
 import java.util.List;
 import java.util.Optional;
-import java.util.stream.Collectors;
+import java.util.UUID;
 
 @Service
 public class TransferenciaService {
 
-    private final TransferenciaRepository repository;
-    private final RestClient contasRestClient; 
-    private final NotificacaoIntegratorService notificacaoIntegratorService; 
+    private static final Logger log = LoggerFactory.getLogger(TransferenciaService.class);
 
-    // Construtor para injeção de dependências
+    private final TransferenciaRepository repository;
+    private final RestClient contasRestClient;
+    private final NotificacaoIntegratorService notificacaoIntegratorService;
+
     public TransferenciaService(
-            TransferenciaRepository repository, 
-            NotificacaoIntegratorService notificacaoIntegratorService, 
-            @Value("${microservicos.contas.url}") String contasServiceUrl) {
-        
+            TransferenciaRepository repository,
+            NotificacaoIntegratorService notificacaoIntegratorService,
+            @Qualifier("contasRestClient") RestClient contasRestClient) {
         this.repository = repository;
         this.notificacaoIntegratorService = notificacaoIntegratorService;
-        
-        // Inicializa o RestClient com a URL base do serviço de Contas
-        this.contasRestClient = RestClient.builder()
-                .baseUrl(contasServiceUrl)
-                .build();
+        this.contasRestClient = contasRestClient;
     }
 
     // --- MÉTODOS AUXILIARES ---
@@ -55,164 +54,262 @@ public class TransferenciaService {
                 model.getStatus().toString()
         );
     }
-    
+
+    private String chaveBase(String idempotencyKey) {
+        return (idempotencyKey != null && !idempotencyKey.isBlank())
+                ? idempotencyKey
+                : UUID.randomUUID().toString();
+    }
+
     // --- LÓGICA DE INTEGRAÇÃO (RESTCLIENT) ---
-    
-    /**
-     * Busca o saldo do usuário remetente no microserviço de Contas.
-     */
-    protected BigDecimal consultarSaldo(String username) {
+    @io.github.resilience4j.circuitbreaker.annotation.CircuitBreaker(
+            name = "contasService",
+            fallbackMethod = "fallbackSaldo"
+    )
+    protected BigDecimal consultarSaldo(String username, String correlationId, String traceparent) {
         try {
             SaldoResponseDTO response = contasRestClient.get()
-                .uri("/saldo/{username}", username) // Ex: GET /api/v1/contas/saldo/will.cearense
-                .retrieve()
-                .body(SaldoResponseDTO.class);
+                    .uri("/saldo/{username}", username)
+                    .headers(h -> aplicarHeadersRastro(h, null, correlationId, traceparent))
+                    .retrieve()
+                    .body(SaldoResponseDTO.class);
 
             if (response != null && response.getSaldo() != null) {
                 return response.getSaldo();
             }
             throw new IllegalStateException("Resposta de saldo nula ou inválida do serviço de contas.");
-            
         } catch (HttpClientErrorException.NotFound e) {
             throw new IllegalArgumentException("Conta de origem não encontrada no sistema bancário.");
         } catch (Exception e) {
-            throw new IllegalStateException("Erro ao comunicar com o serviço de contas para consultar saldo: " + e.getMessage());
+            throw new IllegalStateException("Erro ao comunicar com o serviço de contas para consultar saldo.", e);
         }
     }
-    
-    /**
-     * Realiza o débito na conta de origem e registra/encaminha a transação.
-     */
-    protected void realizarDebitoECredito(String remetenteUsername, TransferenciaRequestDTO request) {
-        
-        MovimentacaoRequestDTO movimentacao = new MovimentacaoRequestDTO(
-            remetenteUsername,
-            request.getValor(),
-            request.getTipo().name() + "_DEBITO", // Ex: PIX_DEBITO
-            request.getDescricao() != null ? request.getDescricao() : "Transferência " + request.getTipo().name()
-        );
 
+    private BigDecimal fallbackSaldo(String username, String correlationId, String traceparent, Throwable ex) {
+        if (ex instanceof IllegalArgumentException iae) {
+            throw iae;
+        }
+        if (ex instanceof io.github.resilience4j.circuitbreaker.CallNotPermittedException cnpe) {
+            throw cnpe;
+        }
+        throw new IllegalStateException("Serviço de contas indisponível na consulta de saldo.", ex);
+    }
+
+    protected void realizarDebito(String conta, TransferenciaRequestDTO request, String idemKey, String corrId, String traceparent) {
+        MovimentacaoRequestDTO movimentacao = new MovimentacaoRequestDTO(
+                conta,
+                request.getValor(),
+                request.getTipo().name() + "_DEBITO",
+                request.getDescricao() != null ? request.getDescricao() : "Transferência " + request.getTipo().name()
+        );
+        enviarMovimentacao("/debitar", movimentacao, idemKey, corrId, traceparent, "DEBITO");
+    }
+
+    protected void realizarCredito(TransferenciaRequestDTO request, String idemKey, String corrId, String traceparent) {
+        String destino = request.getContaDestinatario();
+        MovimentacaoRequestDTO movimentacao = new MovimentacaoRequestDTO(
+                destino,
+                request.getValor(),
+                request.getTipo().name() + "_CREDITO",
+                request.getDescricao() != null ? request.getDescricao() : "Crédito transferência " + request.getTipo().name()
+        );
+        enviarMovimentacao("/creditar", movimentacao, idemKey, corrId, traceparent, "CREDITO");
+    }
+
+    protected void realizarEstorno(String conta, TransferenciaRequestDTO request, String idemKey, String corrId, String traceparent) {
+        MovimentacaoRequestDTO movimentacao = new MovimentacaoRequestDTO(
+                conta,
+                request.getValor(),
+                request.getTipo().name() + "_ESTORNO",
+                "Compensação SAGA - " + (request.getDescricao() != null ? request.getDescricao() : request.getTipo().name())
+        );
+        enviarMovimentacao("/estornar", movimentacao, idemKey, corrId, traceparent, "ESTORNO");
+    }
+
+    private void enviarMovimentacao(
+            String uri,
+            MovimentacaoRequestDTO body,
+            String idemKey,
+            String corrId,
+            String traceparent,
+            String etapa) {
         try {
             contasRestClient.post()
-                .uri("/debitar") 
-                .body(movimentacao)
-                .retrieve()
-                .toBodilessEntity(); // Espera 200/204 de sucesso
-                
+                    .uri(uri)
+                    .headers(h -> aplicarHeadersRastro(h, idemKey, corrId, traceparent))
+                    .body(body)
+                    .retrieve()
+                    .onStatus(HttpStatusCode::isError, (req, res) -> {
+                        throw HttpClientErrorException.create(
+                                res.getStatusCode(),
+                                res.getStatusText(),
+                                res.getHeaders(),
+                                res.getBody().readAllBytes(),
+                                null
+                        );
+                    })
+                    .toBodilessEntity();
         } catch (HttpClientErrorException.BadRequest e) {
-            throw new IllegalArgumentException("Falha na regra de negócio da transação (Serviço de Contas): " + e.getMessage());
+            throw new IllegalArgumentException("Falha na regra de negócio (" + etapa + ") no serviço de contas.", e);
         } catch (Exception e) {
-            throw new IllegalStateException("Falha crítica ao debitar e registrar a transação no serviço de contas: " + e.getMessage());
+            throw new IllegalStateException("Falha crítica em " + etapa + " no serviço de contas.", e);
+        }
+    }
+
+    private void aplicarHeadersRastro(
+            org.springframework.http.HttpHeaders headers,
+            String idemKey,
+            String corrId,
+            String traceparent) {
+        if (idemKey != null && !idemKey.isBlank()) {
+            headers.set("Idempotency-Key", idemKey);
+        }
+        if (corrId != null && !corrId.isBlank()) {
+            headers.set("X-Correlation-Id", corrId);
+        }
+        if (traceparent != null && !traceparent.isBlank()) {
+            headers.set("traceparent", traceparent);
         }
     }
 
     // --- MÉTODOS DE NEGÓCIO PRINCIPAIS ---
 
-    @Transactional
     public TransferenciaResponseDTO processarTransferencia(String remetenteUsername, TransferenciaRequestDTO dto) {
-        
-        // 1. INTEGRAÇÃO: Consultar Saldo (Validação de Saldo)
-        BigDecimal saldoAtual = consultarSaldo(remetenteUsername); 
-
-        if (saldoAtual.compareTo(dto.getValor()) < 0) {
-            throw new IllegalArgumentException("Saldo insuficiente para realizar a transferência. Saldo atual: R$" + saldoAtual);
-        }
-        
-        // 2. INTEGRAÇÃO: Realiza o Débito e Crédito
-        realizarDebitoECredito(remetenteUsername, dto); 
-
-        // 3. Cria e Salva a entidade Transferencia
-        Transferencia novaTransf = new Transferencia();
-        novaTransf.setContaOrigem(remetenteUsername); 
-        novaTransf.setContaDestino(dto.getDocumentoDestinatario() + " - " + dto.getContaDestinatario()); 
-        novaTransf.setValor(dto.getValor());
-        novaTransf.setTipo(dto.getTipo());
-        novaTransf.setDataHora(LocalDateTime.now());
-        novaTransf.setStatus(StatusTransferencia.SUCESSO);
-        
-        // 4. Salva no banco de dados
-        Transferencia salva = repository.save(novaTransf);
-        
-        // 5. NOVO: Chamada Assíncrona para Notificação
-        notificacaoIntegratorService.notificarAssincronamente(salva); // Chama o serviço para enviar à fila
-        
-        // 6. Retorna o DTO
-        return toDTO(salva);
+        return processarTransferencia(
+                remetenteUsername,
+                dto,
+                UUID.randomUUID().toString(),
+                UUID.randomUUID().toString(),
+                null
+        );
     }
-    
-    // Método de Negócio 2: Consulta o status de uma transferência
+
+    @Transactional(noRollbackFor = IllegalStateException.class)
+    public TransferenciaResponseDTO processarTransferencia(
+            String remetenteUsername,
+            TransferenciaRequestDTO dto,
+            String idempotencyKey,
+            String correlationId,
+            String traceparent) {
+
+        String corrId = (correlationId != null && !correlationId.isBlank())
+                ? correlationId
+                : UUID.randomUUID().toString();
+        String baseKey = chaveBase(idempotencyKey);
+
+        if (idempotencyKey != null && !idempotencyKey.isBlank()) {
+            Optional<Transferencia> existente = repository.findByIdempotencyKey(idempotencyKey);
+            if (existente.isPresent()) {
+                log.info("event=saga_idempotent_hit corrId={} idTx={} idem={}",
+                        corrId, existente.get().getId(), idempotencyKey);
+                return toDTO(existente.get());
+            }
+        }
+
+        Transferencia tx = new Transferencia();
+        tx.setIdempotencyKey(idempotencyKey);
+        tx.setCorrelationId(corrId);
+        tx.setTraceparent(traceparent);
+        tx.setContaOrigem(remetenteUsername);
+        tx.setContaDestino(dto.getDocumentoDestinatario() + " - " + dto.getContaDestinatario());
+        tx.setValor(dto.getValor());
+        tx.setTipo(dto.getTipo());
+        tx.setDataHora(LocalDateTime.now());
+        tx.setStatus(StatusTransferencia.PENDENTE);
+        tx = repository.save(tx);
+
+        BigDecimal saldoAtual = consultarSaldo(remetenteUsername, corrId, traceparent);
+        if (saldoAtual.compareTo(dto.getValor()) < 0) {
+            tx.setStatus(StatusTransferencia.FALHA);
+            repository.save(tx);
+            throw new IllegalArgumentException("Saldo insuficiente. Saldo atual: R$" + saldoAtual);
+        }
+
+        // Passo 1: Débito na origem
+        realizarDebito(remetenteUsername, dto, baseKey + ":DEB", corrId, traceparent);
+
+        // Passo 2: Crédito no destino (com compensação SAGA se falhar)
+        try {
+            realizarCredito(dto, baseKey + ":CRD", corrId, traceparent);
+            tx.setStatus(StatusTransferencia.SUCESSO);
+            tx = repository.save(tx);
+            log.info("event=saga_completed corrId={} idTx={} idem={}", corrId, tx.getId(), baseKey);
+        } catch (Exception e) {
+            log.warn("event=saga_credit_failed corrId={} idTx={} idem={}", corrId, tx.getId(), baseKey);
+            try {
+                realizarEstorno(remetenteUsername, dto, baseKey + ":EST", corrId, traceparent);
+                tx.setStatus(StatusTransferencia.ESTORNADA);
+                repository.save(tx);
+                log.info("event=saga_compensated corrId={} idTx={} idem={}", corrId, tx.getId(), baseKey);
+            } catch (Exception estornoFalhou) {
+                tx.setStatus(StatusTransferencia.FALHA);
+                repository.save(tx);
+                log.error("event=saga_compensation_failed corrId={} idTx={} idem={}",
+                        corrId, tx.getId(), baseKey, estornoFalhou);
+            }
+            throw new IllegalStateException("Falha na transferência; compensação acionada. corrId=" + corrId, e);
+        }
+
+        notificacaoIntegratorService.notificarAssincronamente(tx);
+        return toDTO(tx);
+    }
+
     public Optional<TransferenciaResponseDTO> consultarStatus(String id) {
         return repository.findById(id).map(this::toDTO);
     }
 
-    // Método de Negócio 3: Lista o extrato de transferências por conta
     public List<TransferenciaResponseDTO> listarExtratoConta(String conta) {
-        List<Transferencia> transferencias = repository.findByContaOrigemOrContaDestinoOrderByDataHoraDesc(conta, conta);
-        return transferencias.stream()
-                             .map(this::toDTO)
-                             .collect(Collectors.toList());
+        return repository.findByContaOrigemOrContaDestinoOrderByDataHoraDesc(conta, conta)
+                .stream()
+                .map(this::toDTO)
+                .toList();
     }
 
-    // Método de Negócio 4: Lista todas as transferências por status (Ex: PENDENTES)
     public List<TransferenciaResponseDTO> listarPorStatus(StatusTransferencia status) {
-        List<Transferencia> transferencias = repository.findByStatus(status);
-        return transferencias.stream()
-                             .map(this::toDTO)
-                             .collect(Collectors.toList());
+        return repository.findByStatus(status)
+                .stream()
+                .map(this::toDTO)
+                .toList();
     }
 
-    // Método de Negócio 5: Estorna uma transferência (Atualiza status)
     @Transactional
     public Optional<TransferenciaResponseDTO> estornarTransferencia(String id) {
-        Optional<Transferencia> transfOpt = repository.findById(id);
-        
-        if (transfOpt.isPresent()) {
-            Transferencia transf = transfOpt.get();
-            
-            // *ATENÇÃO: A lógica de REVERSÃO no serviço de contas PRECISA SER ADICIONADA AQUI*
-            
+        return repository.findById(id).map(transf -> {
             transf.setStatus(StatusTransferencia.ESTORNADA);
             Transferencia salva = repository.save(transf);
-
-            // NOVO: Notificar o Estorno
-            notificacaoIntegratorService.notificarAssincronamente(salva); 
-
-            return Optional.of(toDTO(salva));
-        }
-        return Optional.empty();
+            notificacaoIntegratorService.notificarAssincronamente(salva);
+            return toDTO(salva);
+        });
     }
 
-    // Método de Negócio 6: Agenda uma transferência (Salva com status AGENDADA)
     @Transactional
-    public TransferenciaResponseDTO agendarTransferencia(String remetenteUsername, TransferenciaRequestDTO dto, LocalDateTime dataAgendamento) {
+    public TransferenciaResponseDTO agendarTransferencia(
+            String remetenteUsername,
+            TransferenciaRequestDTO dto,
+            LocalDateTime dataAgendamento) {
         Transferencia agendada = new Transferencia();
-        agendada.setContaOrigem(remetenteUsername); 
+        agendada.setContaOrigem(remetenteUsername);
         agendada.setContaDestino(dto.getDocumentoDestinatario() + " - " + dto.getContaDestinatario());
         agendada.setValor(dto.getValor());
         agendada.setTipo(dto.getTipo());
         agendada.setDataHora(dataAgendamento);
         agendada.setStatus(StatusTransferencia.AGENDADA);
-        
-        Transferencia salva = repository.save(agendada);
-        return toDTO(salva);
-    }
-    
-    // Método de Negócio 7: Cancela uma transferência agendada
-    @Transactional
-    public boolean cancelarAgendamento(String id) {
-        Optional<Transferencia> transfOpt = repository.findById(id);
-        
-        if (transfOpt.isPresent() && transfOpt.get().getStatus() == StatusTransferencia.AGENDADA) {
-            repository.delete(transfOpt.get());
-            return true;
-        }
-        return false;
+        return toDTO(repository.save(agendada));
     }
 
-    // Método de Negócio 8: Consulta o resumo diário 
+    @Transactional
+    public boolean cancelarAgendamento(String id) {
+        return repository.findById(id)
+                .filter(transf -> transf.getStatus() == StatusTransferencia.AGENDADA)
+                .map(transf -> {
+                    repository.delete(transf);
+                    return true;
+                })
+                .orElse(false);
+    }
+
     public BigDecimal calcularTotalTransferidoNoDia(String data) {
-        System.out.println("LOG TRANSFERENCIA: Consultando total transferido na data: " + data);
-        return repository.calcularTotalTransferidoNoDia(data)
-                .orElse(BigDecimal.ZERO); // Retorna zero se não houver transferências concluídas
+        log.info("event=daily_summary_query data={}", data);
+        return repository.calcularTotalTransferidoNoDia(data).orElse(BigDecimal.ZERO);
     }
 }

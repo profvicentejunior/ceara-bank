@@ -1,23 +1,32 @@
 package br.com.unifametro.cearabank.transferencia.model;
 
+import br.com.unifametro.cearabank.transferencia.enums.StatusTransferencia;
+import br.com.unifametro.cearabank.transferencia.enums.TipoTransferencia;
 import jakarta.persistence.*;
 import lombok.Data;
 import lombok.NoArgsConstructor;
+
 import java.math.BigDecimal;
 import java.time.LocalDateTime;
 
-import br.com.unifametro.cearabank.transferencia.enums.StatusTransferencia;
-import br.com.unifametro.cearabank.transferencia.enums.TipoTransferencia;
-
-@Entity 
+@Entity
 @Table(name = "transferencias")
-@Data 
-@NoArgsConstructor 
+@Data
+@NoArgsConstructor
 public class Transferencia {
 
     @Id
-    @GeneratedValue(strategy = GenerationType.UUID) // ID único e gerado automaticamente
+    @GeneratedValue(strategy = GenerationType.UUID)
     private String id;
+
+    @Column(name = "idempotency_key", unique = true, length = 100)
+    private String idempotencyKey;
+
+    @Column(name = "correlation_id", length = 100)
+    private String correlationId;
+
+    @Column(name = "traceparent", length = 120)
+    private String traceparent;
 
     @Column(nullable = false)
     private String contaOrigem;
@@ -28,14 +37,17 @@ public class Transferencia {
     @Column(nullable = false)
     private BigDecimal valor;
 
-    @Enumerated(EnumType.STRING) // Grava o nome do ENUM (ex: 'PIX')
+    @Enumerated(EnumType.STRING)
     @Column(nullable = false)
     private TipoTransferencia tipo;
-    
+
     @Column(nullable = false)
     private LocalDateTime dataHora;
 
-    @Enumerated(EnumType.STRING) // Grava o nome do ENUM (ex: 'SUCESSO')
+    @Enumerated(EnumType.STRING)
     @Column(nullable = false)
-    private StatusTransferencia status; 
+    private StatusTransferencia status;
+
+    @Version
+    private Long version;
 }
