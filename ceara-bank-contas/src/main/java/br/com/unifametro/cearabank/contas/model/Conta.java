@@ -3,8 +3,11 @@ package br.com.unifametro.cearabank.contas.model;
 import jakarta.persistence.Entity;
 import jakarta.persistence.Id;
 import lombok.Data;
+
 import java.math.BigDecimal;
 import java.time.LocalDateTime;
+
+import jakarta.persistence.Version;
 
 /**
  * Entidade que representa uma conta bancária.
@@ -24,6 +27,9 @@ public class Conta {
     private String nomeTitular;
     private BigDecimal saldo;
     private LocalDateTime dataCriacao;
+
+    @Version
+    private Long version;
     
     public Conta() {
         this.dataCriacao = LocalDateTime.now();

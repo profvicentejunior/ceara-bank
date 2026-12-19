@@ -3,7 +3,9 @@ package br.com.unifametro.cearabank.contas.service;
 import br.com.unifametro.cearabank.contas.dto.MovimentacaoRequestDTO;
 import br.com.unifametro.cearabank.contas.dto.SaldoResponseDTO;
 import br.com.unifametro.cearabank.contas.model.Conta;
+import br.com.unifametro.cearabank.contas.model.IdempotenciaRegistro;
 import br.com.unifametro.cearabank.contas.repository.ContaRepository;
+import br.com.unifametro.cearabank.contas.repository.IdempotenciaRepository;
 import jakarta.transaction.Transactional;
 import org.springframework.stereotype.Service;
 
@@ -16,9 +18,12 @@ import java.math.BigDecimal;
 public class ContaService {
 
     private final ContaRepository repository;
+    
+    private IdempotenciaRepository idempotenciaRepository;
 
-    public ContaService(ContaRepository repository) {
+    public ContaService(ContaRepository repository, IdempotenciaRepository idempotenciaRepository) {
         this.repository = repository;
+        this.idempotenciaRepository = idempotenciaRepository;
     }
 
     /**
@@ -41,24 +46,32 @@ public class ContaService {
      * @throws IllegalArgumentException se a conta não for encontrada ou saldo for insuficiente.
      */
     @Transactional
-    public void processarDebito(MovimentacaoRequestDTO request) {
+    public void processarDebito(String idempotencyKey, MovimentacaoRequestDTO request) {
+        // 1. Idempotência: se essa chave já passou aqui, ignora e retorna sucesso
+        if (idempotenciaRepository.existsById(idempotencyKey)) {
+            System.out.println("LOG CONTAS: Requisição duplicada ignorada. Key: " + idempotencyKey);
+            return;
+        }
+
         Conta conta = repository.findById(request.getContaOrigem())
                 .orElseThrow(() -> new IllegalArgumentException("Conta de origem não encontrada."));
 
-        // 1. Validação de Saldo
+        // 2. Validação de Saldo
         if (conta.getSaldo().compareTo(request.getValor()) < 0) {
             throw new IllegalArgumentException("Saldo insuficiente para o débito.");
         }
 
-        // 2. Realiza o Débito
+        // 3. Realiza o Débito
         conta.setSaldo(conta.getSaldo().subtract(request.getValor()));
-        
-        System.out.println("LOG CONTAS: Débito de R$" + request.getValor() + 
-                           " da conta " + conta.getId() + " processado. " +
-                           "Tipo: " + request.getTipoTransacao() + ".");
-
-        // 3. Salva a alteração
         repository.save(conta);
+
+        // 4. Registra a chave na MESMA transação do débito
+        idempotenciaRepository.save(
+            new IdempotenciaRegistro(idempotencyKey, conta.getId(), request.getValor())
+        );
+
+        System.out.println("LOG CONTAS: Débito de R$" + request.getValor() +
+                        " da conta " + conta.getId() + " processado. Key: " + idempotencyKey);
     }
     
     /**

@@ -44,19 +44,23 @@ public class ContaController {
     @Operation(summary = "Realiza Débito Atômico",
                description = "Endpoint interno para debitar o valor de uma conta. Retorna 204 se sucesso.")
     @PostMapping("/debitar")
-    public ResponseEntity<Void> processarDebito(@RequestBody MovimentacaoRequestDTO request) {
-        try {
-            service.processarDebito(request);
-            // Retorna 204 No Content para indicar sucesso sem corpo de resposta
-            return ResponseEntity.noContent().build();
-        } catch (IllegalArgumentException e) {
-            // Erro de negócio (Conta não existe ou Saldo Insuficiente)
-            return ResponseEntity.badRequest().build();
-        } catch (Exception e) {
-            // Erro de sistema
-            return ResponseEntity.status(HttpStatus.INTERNAL_SERVER_ERROR).build();
-        }
+    public ResponseEntity<Void> processarDebito(
+        @RequestHeader("Idempotency-Key") String idempotencyKey,
+        @RequestBody MovimentacaoRequestDTO request) {
+    try {
+        // Retorna 204 No Content para indicar sucesso sem corpo de resposta
+        service.processarDebito(idempotencyKey, request);
+        return ResponseEntity.noContent().build();
+    } catch (IllegalArgumentException e) {
+        // Erro de negócio (Conta não existe ou Saldo Insuficiente)
+        return ResponseEntity.badRequest().build();
+    } catch (org.springframework.orm.ObjectOptimisticLockingFailureException e) {
+        // Duas requisições simultâneas tentaram mexer na mesma conta
+        return ResponseEntity.status(HttpStatus.CONFLICT).build();
+    } catch (Exception e) {
+        return ResponseEntity.status(HttpStatus.INTERNAL_SERVER_ERROR).build();
     }
+}
     
     /**
      * Endpoint utilitário para adicionar uma conta ao banco de dados (apenas para testes iniciais).

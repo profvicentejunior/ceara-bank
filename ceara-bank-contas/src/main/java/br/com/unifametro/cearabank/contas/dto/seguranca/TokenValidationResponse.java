@@ -16,7 +16,12 @@ public class TokenValidationResponse {
     private String username;
     private String message;
     
-    // Construtor manual para SUCESSO (opcional, mas bom manter a compatibilidade)
+  public TokenValidationResponse(boolean valid, String username, String message) {
+    this.valid = valid;
+    this.username = username;
+    this.message = message;
+    }
+
     public TokenValidationResponse(boolean valid, String username) {
         this(valid, username, "Token validado com sucesso.");
     }
