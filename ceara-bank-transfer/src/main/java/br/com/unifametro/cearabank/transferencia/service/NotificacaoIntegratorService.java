@@ -1,7 +1,7 @@
 package br.com.unifametro.cearabank.transferencia.service;
 
 import br.com.unifametro.cearabank.transferencia.model.Transferencia;
-import br.com.unifametro.cearabank.notificacao.dto.NotificacaoRequestDTO; 
+import br.com.unifametro.cearabank.dto.notificacao.NotificacaoRequestDTO;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
 import org.springframework.web.client.RestTemplate;
@@ -30,11 +30,11 @@ public class NotificacaoIntegratorService {
         // Mapeamento da Entidade Transferencia para o DTO de Requisição de Notificação
         NotificacaoRequestDTO notificacaoDTO = new NotificacaoRequestDTO(
             transferencia.getId(),
-            transferencia.getContaOrigemId(),
-            transferencia.getContaDestinoId(),
+            transferencia.getContaOrigem(),
+            transferencia.getContaDestino(),
             transferencia.getValor(),
-            transferencia.getDataTransacao(),
-            transferencia.getStatus()
+            transferencia.getDataHora(),
+            transferencia.getStatus().name()
         );
 
         String url = notificacaoServiceUrl + "/notificacoes/enviar-para-fila";

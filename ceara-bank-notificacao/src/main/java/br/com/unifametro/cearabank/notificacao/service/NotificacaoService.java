@@ -11,9 +11,8 @@ import java.time.LocalDateTime;
 @Service
 public class NotificacaoService {
 
-    private static final Logger logger = LoggerFactory.getLogger(NotificacaoServiceImpl.class);
+    private static final Logger logger = LoggerFactory.getLogger(NotificacaoService.class);
 
-    @Override
     @Async // Executa a lógica em uma thread separada
     public void processarENotificar(NotificacaoRequestDTO request) {
         logger.info("INÍCIO do processamento assíncrono para transação ID: {}", request.getIdTransacao());
@@ -23,7 +22,7 @@ public class NotificacaoService {
             Thread.sleep(5000); // 5 segundos de espera
             
             logger.info("SUCESSO: Notificação enviada para conta de origem {} e destino {} às {}", 
-                request.getContaOrigem(), request.getContaDestino(), LocalDateTime.now());
+                request.getContaOrigemId(), request.getContaDestinoId(), LocalDateTime.now());
 
             // TODO: Aqui seria a lógica de salvar o registro da notificação no banco de dados
             

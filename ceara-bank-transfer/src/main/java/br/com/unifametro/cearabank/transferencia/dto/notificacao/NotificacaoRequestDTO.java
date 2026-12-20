@@ -16,7 +16,7 @@ import java.time.LocalDateTime;
 public class NotificacaoRequestDTO {
     
     // ID da transação gerada pelo serviço de Transferências
-    private Long idTransacao;
+    private String idTransacao;
     
     // ID da conta de origem (username)
     private String contaOrigemId;

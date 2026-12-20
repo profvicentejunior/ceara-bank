@@ -6,6 +6,7 @@ import br.com.unifametro.cearabank.transferencia.enums.StatusTransferencia;
 import br.com.unifametro.cearabank.transferencia.enums.TipoTransferencia;
 import br.com.unifametro.cearabank.transferencia.model.Transferencia;
 import br.com.unifametro.cearabank.transferencia.repository.TransferenciaRepository;
+import org.springframework.web.client.RestClient;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -40,6 +41,12 @@ public class TransferenciaServiceTest {
     @Mock // Simula o repositório (DB)
     private TransferenciaRepository repository;
 
+    @Mock
+    private NotificacaoIntegratorService notificacaoIntegratorService;
+
+    @Mock
+    private RestClient contasRestClient;
+
     private TransferenciaRequestDTO requestDTO;
     private Transferencia transferenciaSimulada;
     private final String ID_TESTE = "a1b2c3d4";
@@ -60,8 +67,12 @@ public class TransferenciaServiceTest {
 
         // Configura mocks para métodos internos (saldo e débito/crédito)
         // Requer que os métodos no Service sejam 'protected' (ou 'public')
-        doReturn(new BigDecimal("1000.00")).when(service).consultarSaldo(anyString());
-        doNothing().when(service).realizarDebitoECredito(anyString(), any(TransferenciaRequestDTO.class));
+        doReturn(new BigDecimal("1000.00")).when(service)
+                .consultarSaldo(anyString(), anyString(), anyString());
+        doNothing().when(service).realizarDebito(
+                anyString(), any(TransferenciaRequestDTO.class), anyString(), anyString(), anyString());
+        doNothing().when(service).realizarCredito(
+                any(TransferenciaRequestDTO.class), anyString(), anyString(), anyString());
 
 
         // Inicializa Model que seria salva/buscada (A conta de origem vem do Token/USERNAME)
@@ -73,16 +84,15 @@ public class TransferenciaServiceTest {
         transferenciaSimulada.setTipo(requestDTO.getTipo());
         transferenciaSimulada.setDataHora(LocalDateTime.now());
         transferenciaSimulada.setStatus(StatusTransferencia.SUCESSO);
+        when(repository.save(any(Transferencia.class))).thenReturn(transferenciaSimulada);
     }
 
     @Test
     @DisplayName("1. Deve processar e salvar uma nova transferência com sucesso")
     void deveProcessarESalvarNovaTransferencia() {
-        // 1. Configura o Mockito: Quando o save for chamado, retorne a simulação.
-        when(repository.save(any(Transferencia.class))).thenReturn(transferenciaSimulada);
-
-        // 2. Executa o método (AGORA COM DOIS ARGUMENTOS!)
-        TransferenciaResponseDTO response = service.processarTransferencia(REMETENTE_USERNAME, requestDTO);
+        // Executa o método com contexto de idempotência e rastreamento.
+        TransferenciaResponseDTO response = service.processarTransferencia(
+                REMETENTE_USERNAME, requestDTO, "idem-test", "corr-test", "trace-test");
 
         // 3. Verifica as Asserções
         assertNotNull(response);
@@ -92,27 +102,32 @@ public class TransferenciaServiceTest {
         assertEquals(REMETENTE_USERNAME, response.getContaOrigem()); 
         
         // 4. Verifica se os métodos foram chamados
-        verify(repository, times(1)).save(any(Transferencia.class));
-        verify(service, times(1)).realizarDebitoECredito(eq(REMETENTE_USERNAME), eq(requestDTO));
+        verify(repository, times(2)).save(any(Transferencia.class));
+        verify(service, times(1)).realizarDebito(
+                eq(REMETENTE_USERNAME), eq(requestDTO), anyString(), anyString(), anyString());
+        verify(service, times(1)).realizarCredito(eq(requestDTO), anyString(), anyString(), anyString());
+        verify(notificacaoIntegratorService).notificarAssincronamente(any(Transferencia.class));
     }
 
     @Test
     @DisplayName("1.1. Deve lançar exceção quando o saldo for insuficiente")
     void deveLancarExcecaoQuandoSaldoInsuficiente() {
         // 1. Configura o Mockito: Simula saldo baixo (R$ 50.00)
-        doReturn(new BigDecimal("50.00")).when(service).consultarSaldo(anyString());
+        doReturn(new BigDecimal("50.00")).when(service)
+                .consultarSaldo(anyString(), anyString(), anyString());
         
         // 2. Executa e verifica se a exceção é lançada
         requestDTO.setValor(new BigDecimal("100.00")); // Valor de R$100.00
         
         IllegalArgumentException thrown = assertThrows(IllegalArgumentException.class, () -> {
-            service.processarTransferencia(REMETENTE_USERNAME, requestDTO);
+            service.processarTransferencia(REMETENTE_USERNAME, requestDTO, "idem-test", "corr-test", "trace-test");
         });
 
         // 3. Verifica a mensagem e interações
         assertTrue(thrown.getMessage().contains("Saldo insuficiente"));
-        verify(repository, never()).save(any(Transferencia.class));
-        verify(service, never()).realizarDebitoECredito(anyString(), any(TransferenciaRequestDTO.class));
+        verify(repository, times(2)).save(any(Transferencia.class));
+        verify(service, never()).realizarDebito(
+                anyString(), any(TransferenciaRequestDTO.class), anyString(), anyString(), anyString());
     }
 
 

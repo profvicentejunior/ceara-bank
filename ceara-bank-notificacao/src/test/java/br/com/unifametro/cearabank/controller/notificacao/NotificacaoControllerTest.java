@@ -3,6 +3,7 @@ package br.com.unifametro.cearabank.notificacao.controller;
 import br.com.unifametro.cearabank.notificacao.dto.NotificacaoRequestDTO;
 import br.com.unifametro.cearabank.notificacao.service.NotificacaoService;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import jakarta.servlet.ServletException;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -16,6 +17,7 @@ import org.springframework.test.web.servlet.MockMvc;
 import java.math.BigDecimal;
 import java.time.LocalDateTime;
 
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.mockito.Mockito.*;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
@@ -52,15 +54,14 @@ public class NotificacaoControllerTest {
 
     @BeforeEach
     void setUp() {
-        // Prepara um DTO de requisição de notificação simulado usando o padrão Builder
-        testDto = NotificacaoRequestDTO.builder()
-            .idTransacao("TRANS-20251017-001")
-            .contaOrigem("will.cearense")
-            .contaDestino("maxo.vehi")
-            .valor(new BigDecimal("150.50"))
-            .dataHora(LocalDateTime.now())
-            .status("CONCLUIDA")
-            .build();
+        testDto = new NotificacaoRequestDTO(
+            "TRANS-20251017-001",
+            "will.cearense",
+            "maxo.vehi",
+            new BigDecimal("150.50"),
+            LocalDateTime.now(),
+            "CONCLUIDA"
+        );
     }
 
     /**
@@ -85,22 +86,18 @@ public class NotificacaoControllerTest {
     }
 
     /**
-     * Testa o caso em que o service lança uma exceção interna, mas o Controller
-     * ainda deve retornar 202 ACCEPTED, pois a transação de Transferência foi aceita.
+     * Testa que uma falha síncrona ao iniciar o processamento é exposta ao chamador.
      */
     @Test
-    void shouldReturnAcceptedEvenIfServiceThrowsException() throws Exception {
+    void shouldPropagateSynchronousServiceFailure() throws Exception {
         
         // Simula uma falha interna no service
         doThrow(new RuntimeException("Simulação de falha de processamento")).when(notificacaoService).processarENotificar(any(NotificacaoRequestDTO.class));
 
-        // O Controller, seguindo o padrão de "fire-and-forget", retorna 202 ACCEPTED.
-        mockMvc.perform(post("/notificacoes/enviar-para-fila")
-                .contentType(MediaType.APPLICATION_JSON)
-                .content(objectMapper.writeValueAsString(testDto)))
-                
-                // O Controller deve retornar 202, ignorando (ou tratando) a falha do service
-                .andExpect(status().isAccepted()); 
+        assertThrows(ServletException.class, () -> mockMvc.perform(
+                post("/notificacoes/enviar-para-fila")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(testDto))));
 
         // O Service ainda deve ter sido chamado para tentar o processamento
         verify(notificacaoService, times(1)).processarENotificar(any(NotificacaoRequestDTO.class));
