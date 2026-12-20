@@ -1,17 +1,22 @@
 package br.com.unifametro.cearabank.contas.controller;
 
+import br.com.unifametro.cearabank.contas.dto.ContaRequestDTO;
 import br.com.unifametro.cearabank.contas.dto.MovimentacaoRequestDTO;
 import br.com.unifametro.cearabank.contas.dto.SaldoResponseDTO;
 import br.com.unifametro.cearabank.contas.service.ContaService;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
+import jakarta.validation.Valid;
+
 import org.slf4j.MDC;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.orm.ObjectOptimisticLockingFailureException;
 import org.springframework.web.bind.annotation.*;
+import org.springframework.web.servlet.support.ServletUriComponentsBuilder;
 
 import java.math.BigDecimal;
+import java.net.URI;
 import java.util.UUID;
 
 @RestController
@@ -75,6 +80,27 @@ public class ContaController {
     public ResponseEntity<String> criarContaTeste(@RequestParam String id, @RequestParam BigDecimal saldoInicial) {
         service.criarContaTeste(id, saldoInicial);
         return ResponseEntity.status(HttpStatus.CREATED).body("Conta " + id + " criada com saldo: " + saldoInicial);
+    }
+
+    @Operation(summary = "Adiciona Conta real (Frontend)",
+               description = "Cria uma conta com real com saldo zerado.")
+    @PostMapping
+    public ResponseEntity<ContaResponseDTO> criarConta(
+                    @RequestHeader(value = "Idempotency-Key", required = false) String idempotencyKey,    
+                    @Valid @RequestBody ContaRequestDTO dto) {
+
+        ContaResponseDTO response = contaService.criarConta(idempotencyKey,dto);
+        return ResponseEntity.status(HttpStatus.CREATED).body(response);
+    }
+
+    @GetMapping("/me")
+    public ResponseEntity<ContaResponseDTO> buscarMinhaConta() {
+        return ResponseEntity.ok(contaService.buscarMinhaConta());
+    }
+
+    @GetMapping("/me")
+    public ResponseEntity<ContaResponseDTO> buscarMinhaConta() {
+        return ResponseEntity.ok(contaService.buscarMinhaConta());
     }
 
     private ResponseEntity<Void> executarComRastro(String correlationId, String traceparent, Runnable acao) {

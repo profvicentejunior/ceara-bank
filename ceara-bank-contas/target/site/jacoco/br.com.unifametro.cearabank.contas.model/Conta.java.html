@@ -3,8 +3,11 @@
 import jakarta.persistence.Entity;
 import jakarta.persistence.Id;
 import lombok.Data;
+
 import java.math.BigDecimal;
 import java.time.LocalDateTime;
+
+import jakarta.persistence.Version;
 
 /**
  * Entidade que representa uma conta bancária.
@@ -24,11 +27,14 @@ public class Conta {
     private String nomeTitular;
     private BigDecimal saldo;
     private LocalDateTime dataCriacao;
+
+    @Version
+    private Long version;
     
-<span class="nc" id="L28">    public Conta() {</span>
-<span class="nc" id="L29">        this.dataCriacao = LocalDateTime.now();</span>
-<span class="nc" id="L30">        this.saldo = BigDecimal.ZERO;</span>
-<span class="nc" id="L31">    }</span>
+<span class="fc" id="L34">    public Conta() {</span>
+<span class="fc" id="L35">        this.dataCriacao = LocalDateTime.now();</span>
+<span class="fc" id="L36">        this.saldo = BigDecimal.ZERO;</span>
+<span class="fc" id="L37">    }</span>
     
     // Construtor para inicialização de testes (se necessário, embora usemos set methods)
     // Se o @Data não gerar construtor com todos os campos, o teste deve usar o construtor padrão e setters.
@@ -44,4 +50,4 @@ public class Conta {
     // mas com o Lombok (o que significa que os métodos existem, se o Lombok estiver OK).
 
 }
-</pre><div class="footer"><span class="right">Created with <a href="http://www.jacoco.org/jacoco">JaCoCo</a> 0.8.11.202310140853</span></div></body></html>
+</pre><div class="footer"><span class="right">Created with <a href="http://www.jacoco.org/jacoco">JaCoCo</a> 0.8.16.202610240946</span></div></body></html>

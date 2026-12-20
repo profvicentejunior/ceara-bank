@@ -3,77 +3,113 @@
 import br.com.unifametro.cearabank.contas.dto.MovimentacaoRequestDTO;
 import br.com.unifametro.cearabank.contas.dto.SaldoResponseDTO;
 import br.com.unifametro.cearabank.contas.model.Conta;
+import br.com.unifametro.cearabank.contas.model.IdempotenciaRegistro;
 import br.com.unifametro.cearabank.contas.repository.ContaRepository;
-import jakarta.transaction.Transactional;
+import br.com.unifametro.cearabank.contas.repository.IdempotenciaRepository;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
 
 import java.math.BigDecimal;
 
-/**
- * Camada de serviço responsável pela lógica de Contas e Saldos.
- */
 @Service
 public class ContaService {
 
+<span class="fc" id="L19">    private static final Logger log = LoggerFactory.getLogger(ContaService.class);</span>
+
     private final ContaRepository repository;
+    private final IdempotenciaRepository idempotenciaRepository;
 
-<span class="nc" id="L20">    public ContaService(ContaRepository repository) {</span>
-<span class="nc" id="L21">        this.repository = repository;</span>
-<span class="nc" id="L22">    }</span>
+<span class="fc" id="L24">    public ContaService(ContaRepository repository, IdempotenciaRepository idempotenciaRepository) {</span>
+<span class="fc" id="L25">        this.repository = repository;</span>
+<span class="fc" id="L26">        this.idempotenciaRepository = idempotenciaRepository;</span>
+<span class="fc" id="L27">    }</span>
 
-    /**
-     * Retorna o saldo e o nome do titular da conta.
-     * @param contaId O ID da conta (username).
-     * @return DTO com saldo e titular.
-     * @throws IllegalArgumentException se a conta não for encontrada.
-     */
     public SaldoResponseDTO consultarSaldo(String contaId) {
-        // Busca a conta pelo ID e lança exceção se não existir
-<span class="nc" id="L32">        Conta conta = repository.findById(contaId)</span>
-<span class="nc" id="L33">                .orElseThrow(() -&gt; new IllegalArgumentException(&quot;Conta não encontrada.&quot;));</span>
-
-<span class="nc" id="L35">        return new SaldoResponseDTO(conta.getSaldo(), conta.getNomeTitular());</span>
+<span class="fc" id="L30">        Conta conta = repository.findById(contaId)</span>
+<span class="fc" id="L31">                .orElseThrow(() -&gt; new IllegalArgumentException(&quot;Conta não encontrada.&quot;));</span>
+<span class="fc" id="L32">        return new SaldoResponseDTO(conta.getSaldo(), conta.getNomeTitular());</span>
     }
 
-    /**
-     * Processa a movimentação de débito de forma atômica e transacional.
-     * @param request DTO com informações da movimentação.
-     * @throws IllegalArgumentException se a conta não for encontrada ou saldo for insuficiente.
-     */
     @Transactional
-    public void processarDebito(MovimentacaoRequestDTO request) {
-<span class="nc" id="L45">        Conta conta = repository.findById(request.getContaOrigem())</span>
-<span class="nc" id="L46">                .orElseThrow(() -&gt; new IllegalArgumentException(&quot;Conta de origem não encontrada.&quot;));</span>
+    public void processarDebito(String idempotencyKey, MovimentacaoRequestDTO request) {
+<span class="fc" id="L37">        executarMovimentacao(idempotencyKey, request, Operacao.DEBITO);</span>
+<span class="fc" id="L38">    }</span>
 
-        // 1. Validação de Saldo
-<span class="nc bnc" id="L49" title="All 2 branches missed.">        if (conta.getSaldo().compareTo(request.getValor()) &lt; 0) {</span>
-<span class="nc" id="L50">            throw new IllegalArgumentException(&quot;Saldo insuficiente para o débito.&quot;);</span>
+    @Transactional
+    public void processarCredito(String idempotencyKey, MovimentacaoRequestDTO request) {
+<span class="nc" id="L42">        executarMovimentacao(idempotencyKey, request, Operacao.CREDITO);</span>
+<span class="nc" id="L43">    }</span>
+
+    @Transactional
+    public void processarEstorno(String idempotencyKey, MovimentacaoRequestDTO request) {
+<span class="nc" id="L47">        executarMovimentacao(idempotencyKey, request, Operacao.CREDITO);</span>
+<span class="nc" id="L48">    }</span>
+
+    private void executarMovimentacao(String idempotencyKey, MovimentacaoRequestDTO request, Operacao operacao) {
+<span class="fc" id="L51">        validarMovimentacao(idempotencyKey, request);</span>
+
+<span class="pc bpc" id="L53" title="1 of 2 branches missed.">        if (idempotenciaRepository.existsById(idempotencyKey)) {</span>
+<span class="nc" id="L54">            log.info(&quot;event=idempotent_hit op={} key={}&quot;, operacao, idempotencyKey);</span>
+<span class="nc" id="L55">            return;</span>
         }
 
-        // 2. Realiza o Débito
-<span class="nc" id="L54">        conta.setSaldo(conta.getSaldo().subtract(request.getValor()));</span>
-        
-<span class="nc" id="L56">        System.out.println(&quot;LOG CONTAS: Débito de R$&quot; + request.getValor() + </span>
-<span class="nc" id="L57">                           &quot; da conta &quot; + conta.getId() + &quot; processado. &quot; +</span>
-<span class="nc" id="L58">                           &quot;Tipo: &quot; + request.getTipoTransacao() + &quot;.&quot;);</span>
+<span class="fc" id="L58">        Conta conta = repository.findById(request.getContaOrigem())</span>
+<span class="fc" id="L59">                .orElseThrow(() -&gt; new IllegalArgumentException(&quot;Conta de origem não encontrada.&quot;));</span>
 
-        // 3. Salva a alteração
-<span class="nc" id="L61">        repository.save(conta);</span>
-<span class="nc" id="L62">    }</span>
-    
-    /**
-     * Método utilitário para criar contas iniciais para testes rápidos.
-     */
+<span class="fc" id="L61">        BigDecimal valor = request.getValor();</span>
+        BigDecimal novoSaldo;
+
+<span class="pc bpc" id="L64" title="1 of 2 branches missed.">        if (operacao == Operacao.DEBITO) {</span>
+<span class="fc bfc" id="L65" title="All 2 branches covered.">            if (conta.getSaldo().compareTo(valor) &lt; 0) {</span>
+<span class="fc" id="L66">                throw new IllegalArgumentException(&quot;Saldo insuficiente para o débito.&quot;);</span>
+            }
+<span class="fc" id="L68">            novoSaldo = conta.getSaldo().subtract(valor);</span>
+        } else {
+<span class="nc" id="L70">            novoSaldo = conta.getSaldo().add(valor);</span>
+        }
+
+<span class="fc" id="L73">        conta.setSaldo(novoSaldo);</span>
+<span class="fc" id="L74">        repository.save(conta);</span>
+
+<span class="fc" id="L76">        idempotenciaRepository.save(</span>
+<span class="fc" id="L77">                new IdempotenciaRegistro(idempotencyKey, conta.getId(), valor)</span>
+        );
+
+<span class="fc" id="L80">        log.info(&quot;event=movimentacao_ok op={} acc={} valor={} key={}&quot;,</span>
+<span class="fc" id="L81">                operacao, conta.getId(), valor, idempotencyKey);</span>
+<span class="fc" id="L82">    }</span>
+
+    private void validarMovimentacao(String idempotencyKey, MovimentacaoRequestDTO request) {
+<span class="pc bpc" id="L85" title="2 of 4 branches missed.">        if (idempotencyKey == null || idempotencyKey.isBlank()) {</span>
+<span class="nc" id="L86">            throw new IllegalArgumentException(&quot;Idempotency-Key é obrigatória.&quot;);</span>
+        }
+<span class="pc bpc" id="L88" title="3 of 6 branches missed.">        if (request == null || request.getContaOrigem() == null || request.getContaOrigem().isBlank()) {</span>
+<span class="nc" id="L89">            throw new IllegalArgumentException(&quot;Conta é obrigatória.&quot;);</span>
+        }
+<span class="pc bpc" id="L91" title="2 of 4 branches missed.">        if (request.getValor() == null || request.getValor().compareTo(BigDecimal.ZERO) &lt;= 0) {</span>
+<span class="nc" id="L92">            throw new IllegalArgumentException(&quot;Valor da movimentação deve ser maior que zero.&quot;);</span>
+        }
+<span class="fc" id="L94">    }</span>
+
     @Transactional
     public void criarContaTeste(String id, BigDecimal saldoInicial) {
-<span class="nc bnc" id="L69" title="All 2 branches missed.">        if (repository.existsById(id)) return; // Evita duplicidade</span>
+<span class="fc bfc" id="L98" title="All 2 branches covered.">        if (repository.existsById(id)) {</span>
+<span class="fc" id="L99">            return;</span>
+        }
 
-<span class="nc" id="L71">        Conta conta = new Conta();</span>
-<span class="nc" id="L72">        conta.setId(id);</span>
-<span class="nc" id="L73">        conta.setSaldo(saldoInicial);</span>
-<span class="nc" id="L74">        conta.setNomeTitular(&quot;Aluno Teste &quot; + id);</span>
-<span class="nc" id="L75">        conta.setCpfTitular(&quot;00000000000&quot;); </span>
-<span class="nc" id="L76">        repository.save(conta);</span>
-<span class="nc" id="L77">    }</span>
+<span class="fc" id="L102">        Conta conta = new Conta();</span>
+<span class="fc" id="L103">        conta.setId(id);</span>
+<span class="fc" id="L104">        conta.setSaldo(saldoInicial);</span>
+<span class="fc" id="L105">        conta.setNomeTitular(&quot;Aluno Teste &quot; + id);</span>
+<span class="fc" id="L106">        conta.setCpfTitular(&quot;00000000000&quot;);</span>
+<span class="fc" id="L107">        repository.save(conta);</span>
+<span class="fc" id="L108">    }</span>
+
+<span class="fc" id="L110">    private enum Operacao {</span>
+<span class="fc" id="L111">        DEBITO,</span>
+<span class="fc" id="L112">        CREDITO</span>
+    }
 }
-</pre><div class="footer"><span class="right">Created with <a href="http://www.jacoco.org/jacoco">JaCoCo</a> 0.8.11.202310140853</span></div></body></html>
+</pre><div class="footer"><span class="right">Created with <a href="http://www.jacoco.org/jacoco">JaCoCo</a> 0.8.16.202610240946</span></div></body></html>

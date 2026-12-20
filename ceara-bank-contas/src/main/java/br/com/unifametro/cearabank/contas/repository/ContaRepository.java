@@ -10,4 +10,7 @@ import org.springframework.stereotype.Repository;
 @Repository
 public interface ContaRepository extends JpaRepository<Conta, String> {
     // A chave primária é String, então herdamos findById(String id).
+
+    boolean existsByCpfTitular(String cpfTitular);
+    Optional<Conta> findByUsuarioId(String usuarioId);
 }

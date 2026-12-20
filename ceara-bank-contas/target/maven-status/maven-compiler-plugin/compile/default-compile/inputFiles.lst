@@ -5,12 +5,16 @@ c:\Projetos\ceara-bank\ceara-bank-contas\src\main\java\br\com\unifametro\cearaba
 c:\Projetos\ceara-bank\ceara-bank-contas\src\main\java\br\com\unifametro\cearabank\contas\config\SecurityConfig.java
 c:\Projetos\ceara-bank\ceara-bank-contas\src\main\java\br\com\unifametro\cearabank\contas\controller\ContaController.java
 c:\Projetos\ceara-bank\ceara-bank-contas\src\main\java\br\com\unifametro\cearabank\contas\controller\DiagnosticoController.java
+c:\Projetos\ceara-bank\ceara-bank-contas\src\main\java\br\com\unifametro\cearabank\contas\dto\ContaRequestDTO.java
 c:\Projetos\ceara-bank\ceara-bank-contas\src\main\java\br\com\unifametro\cearabank\contas\dto\MovimentacaoRequestDTO.java
 c:\Projetos\ceara-bank\ceara-bank-contas\src\main\java\br\com\unifametro\cearabank\contas\dto\SaldoResponseDTO.java
 c:\Projetos\ceara-bank\ceara-bank-contas\src\main\java\br\com\unifametro\cearabank\contas\dto\seguranca\TokenValidationResponse.java
+c:\Projetos\ceara-bank\ceara-bank-contas\src\main\java\br\com\unifametro\cearabank\contas\enums\Operacao.java
+c:\Projetos\ceara-bank\ceara-bank-contas\src\main\java\br\com\unifametro\cearabank\contas\enums\TipoConta.java
 c:\Projetos\ceara-bank\ceara-bank-contas\src\main\java\br\com\unifametro\cearabank\contas\filter\TokenValidationFilter.java
 c:\Projetos\ceara-bank\ceara-bank-contas\src\main\java\br\com\unifametro\cearabank\contas\model\Conta.java
 c:\Projetos\ceara-bank\ceara-bank-contas\src\main\java\br\com\unifametro\cearabank\contas\model\IdempotenciaRegistro.java
 c:\Projetos\ceara-bank\ceara-bank-contas\src\main\java\br\com\unifametro\cearabank\contas\repository\ContaRepository.java
 c:\Projetos\ceara-bank\ceara-bank-contas\src\main\java\br\com\unifametro\cearabank\contas\repository\IdempotenciaRepository.java
 c:\Projetos\ceara-bank\ceara-bank-contas\src\main\java\br\com\unifametro\cearabank\contas\service\ContaService.java
+c:\Projetos\ceara-bank\ceara-bank-contas\src\main\java\br\com\unifametro\cearabank\contas\utils\SecurityUtils.java

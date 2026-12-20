@@ -1,17 +1,24 @@
 package br.com.unifametro.cearabank.contas.service;
 
+import br.com.unifametro.cearabank.contas.dto.ContaRequestDTO;
+import br.com.unifametro.cearabank.contas.dto.ContaResponseDTO;
 import br.com.unifametro.cearabank.contas.dto.MovimentacaoRequestDTO;
 import br.com.unifametro.cearabank.contas.dto.SaldoResponseDTO;
+import br.com.unifametro.cearabank.contas.enums.Operacao;
 import br.com.unifametro.cearabank.contas.model.Conta;
 import br.com.unifametro.cearabank.contas.model.IdempotenciaRegistro;
 import br.com.unifametro.cearabank.contas.repository.ContaRepository;
 import br.com.unifametro.cearabank.contas.repository.IdempotenciaRepository;
+import br.com.unifametro.cearabank.contas.security.SecurityUtils;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.web.server.ResponseStatusException;
 
 import java.math.BigDecimal;
+import java.util.UUID;
 
 @Service
 public class ContaService {
@@ -56,7 +63,7 @@ public class ContaService {
         }
 
         Conta conta = repository.findById(request.getContaOrigem())
-                .orElseThrow(() -> new IllegalArgumentException("Conta não encontrada."));
+                .orElseThrow(() -> new IllegalArgumentException("Conta de origem não encontrada."));
 
         BigDecimal valor = request.getValor();
         BigDecimal novoSaldo;
@@ -94,6 +101,43 @@ public class ContaService {
     }
 
     @Transactional
+    public ContaResponseDTO criarConta(String idempotencyKey, ContaRequestDTO dto) {
+        String usuarioLogado = SecurityUtils.getUsuarioLogado();
+        String cpfLimpo = dto.cpf().replaceAll("\\D", "");
+
+        if (idempotencyKey != null && !idempotencyKey.isBlank() && idempotenciaRepository.existsById(idempotencyKey)) {
+            return buscarMinhaConta();
+        }
+
+        if (repository.existsByCpf(cpfLimpo)) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT, "Já existe conta para este CPF.");
+        }
+
+        String id = UUID.randomUUID().toString();
+
+        Conta conta = new Conta();
+        conta.setId(id);
+        conta.setUsuarioId(usuarioLogado);
+        conta.setNomeTitular(dto.nomeCompleto().trim());
+        conta.setCpfTitular(cpfLimpo);
+        conta.setTipoConta(dto.tipoConta());
+        conta.setEmail(dto.email() != null ? dto.email().trim() : null);
+        conta.setTelefone(dto.telefone() != null ? dto.telefone().replaceAll("\\D", "") : null);
+        conta.setChavePix(dto.chavePix() != null && !dto.chavePix().isBlank() ? dto.chavePix().trim() : null);
+        conta.setAgencia("0001");
+        conta.setNumeroConta(gerarNumeroConta());
+        conta.setSaldo(BigDecimal.ZERO);
+
+        Conta salva = repository.save(conta);
+
+        if (idempotencyKey != null && !idempotencyKey.isBlank()) {
+            idempotenciaRepository.save(new IdempotenciaRegistro(idempotencyKey, salva.getId(), BigDecimal.ZERO));
+        }
+
+        return toResponseDTO(salva);
+    }
+
+    @Transactional
     public void criarContaTeste(String id, BigDecimal saldoInicial) {
         if (repository.existsById(id)) {
             return;
@@ -107,8 +151,32 @@ public class ContaService {
         repository.save(conta);
     }
 
-    private enum Operacao {
-        DEBITO,
-        CREDITO
+    @Transactional(readOnly = true)
+    public ContaResponseDTO buscarMinhaConta() {
+        String usuarioLogado = SecurityUtils.getUsuarioLogado();
+        Conta conta = repository.findByUsuarioId(usuarioLogado)
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Conta não encontrada."));
+        return toResponseDTO(conta);
+    }
+
+    private String gerarNumeroConta() {
+        int numero = (int) (Math.random() * 900000) + 100000;
+        int digito = (int) (Math.random() * 10);
+        return numero + "-" + digito;
+    }
+
+    private ContaResponseDTO toResponseDTO(Conta conta) {
+        return new ContaResponseDTO(
+                conta.getId(),
+                conta.getAgencia(),
+                conta.getNumeroConta(),
+                conta.getSaldo(),
+                conta.getNomeTitular(),
+                conta.getCpfTitular(),
+                conta.getTipoConta(),
+                conta.getEmail(),
+                conta.getTelefone(),
+                conta.getChavePix()
+        );
     }
 }
