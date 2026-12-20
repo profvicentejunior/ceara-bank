@@ -1,8 +1,11 @@
 package br.com.unifametro.cearabank.contas.repository;
 
-import br.com.unifametro.cearabank.contas.model.Conta;
+import java.util.Optional;
+
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.stereotype.Repository;
+
+import br.com.unifametro.cearabank.contas.model.Conta;
 
 /**
  * Interface Repository para operações de CRUD da entidade Conta, usando String (Username/ID) como chave primária.

@@ -1,5 +1,15 @@
 package br.com.unifametro.cearabank.contas.service;
 
+import java.math.BigDecimal;
+import java.util.UUID;
+
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import org.springframework.http.HttpStatus;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+import org.springframework.web.server.ResponseStatusException;
+
 import br.com.unifametro.cearabank.contas.dto.ContaRequestDTO;
 import br.com.unifametro.cearabank.contas.dto.ContaResponseDTO;
 import br.com.unifametro.cearabank.contas.dto.MovimentacaoRequestDTO;
@@ -10,15 +20,6 @@ import br.com.unifametro.cearabank.contas.model.IdempotenciaRegistro;
 import br.com.unifametro.cearabank.contas.repository.ContaRepository;
 import br.com.unifametro.cearabank.contas.repository.IdempotenciaRepository;
 import br.com.unifametro.cearabank.contas.security.SecurityUtils;
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
-import org.springframework.http.HttpStatus;
-import org.springframework.stereotype.Service;
-import org.springframework.transaction.annotation.Transactional;
-import org.springframework.web.server.ResponseStatusException;
-
-import java.math.BigDecimal;
-import java.util.UUID;
 
 @Service
 public class ContaService {
@@ -109,7 +110,7 @@ public class ContaService {
             return buscarMinhaConta();
         }
 
-        if (repository.existsByCpf(cpfLimpo)) {
+        if (repository.existsByCpfTitular(cpfLimpo)) {
             throw new ResponseStatusException(HttpStatus.CONFLICT, "Já existe conta para este CPF.");
         }
 
@@ -166,8 +167,8 @@ public class ContaService {
     }
 
     private ContaResponseDTO toResponseDTO(Conta conta) {
-        return new ContaResponseDTO(
-                conta.getId(),
+       return new ContaResponseDTO(
+                UUID.fromString(conta.getId()),
                 conta.getAgencia(),
                 conta.getNumeroConta(),
                 conta.getSaldo(),

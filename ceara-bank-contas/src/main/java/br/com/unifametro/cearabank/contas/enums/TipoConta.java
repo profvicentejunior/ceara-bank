@@ -1,4 +1,4 @@
-package br.com.cearabank.contas.enums;
+package br.com.unifametro.cearabank.contas.enums;
 
 public enum TipoConta {
     CORRENTE,

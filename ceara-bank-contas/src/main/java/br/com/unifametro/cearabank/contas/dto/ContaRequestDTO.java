@@ -1,6 +1,6 @@
-package br.com.cearabank.contas.dto;
+package br.com.unifametro.cearabank.contas.dto;
 
-import br.com.cearabank.contas.enums.TipoConta;
+import br.com.unifametro.cearabank.contas.enums.TipoConta;
 import jakarta.validation.constraints.Email;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.Pattern;

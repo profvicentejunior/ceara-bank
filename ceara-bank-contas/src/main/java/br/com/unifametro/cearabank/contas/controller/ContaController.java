@@ -1,23 +1,29 @@
 package br.com.unifametro.cearabank.contas.controller;
 
+import java.math.BigDecimal;
+import java.util.UUID;
+
+import org.slf4j.MDC;
+import org.springframework.http.HttpStatus;
+import org.springframework.http.ResponseEntity;
+import org.springframework.orm.ObjectOptimisticLockingFailureException;
+import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PathVariable;
+import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.RequestBody;
+import org.springframework.web.bind.annotation.RequestHeader;
+import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RequestParam;
+import org.springframework.web.bind.annotation.RestController;
+
 import br.com.unifametro.cearabank.contas.dto.ContaRequestDTO;
+import br.com.unifametro.cearabank.contas.dto.ContaResponseDTO;
 import br.com.unifametro.cearabank.contas.dto.MovimentacaoRequestDTO;
 import br.com.unifametro.cearabank.contas.dto.SaldoResponseDTO;
 import br.com.unifametro.cearabank.contas.service.ContaService;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.validation.Valid;
-
-import org.slf4j.MDC;
-import org.springframework.http.HttpStatus;
-import org.springframework.http.ResponseEntity;
-import org.springframework.orm.ObjectOptimisticLockingFailureException;
-import org.springframework.web.bind.annotation.*;
-import org.springframework.web.servlet.support.ServletUriComponentsBuilder;
-
-import java.math.BigDecimal;
-import java.net.URI;
-import java.util.UUID;
 
 @RestController
 @RequestMapping("/api/v1/contas")
@@ -83,24 +89,18 @@ public class ContaController {
     }
 
     @Operation(summary = "Adiciona Conta real (Frontend)",
-               description = "Cria uma conta com real com saldo zerado.")
+               description = "Cria uma conta real com saldo zerado.")
     @PostMapping
     public ResponseEntity<ContaResponseDTO> criarConta(
-                    @RequestHeader(value = "Idempotency-Key", required = false) String idempotencyKey,    
-                    @Valid @RequestBody ContaRequestDTO dto) {
-
-        ContaResponseDTO response = contaService.criarConta(idempotencyKey,dto);
+            @RequestHeader(value = "Idempotency-Key", required = false) String idempotencyKey,
+            @Valid @RequestBody ContaRequestDTO dto) {
+        ContaResponseDTO response = service.criarConta(idempotencyKey, dto);
         return ResponseEntity.status(HttpStatus.CREATED).body(response);
     }
 
     @GetMapping("/me")
     public ResponseEntity<ContaResponseDTO> buscarMinhaConta() {
-        return ResponseEntity.ok(contaService.buscarMinhaConta());
-    }
-
-    @GetMapping("/me")
-    public ResponseEntity<ContaResponseDTO> buscarMinhaConta() {
-        return ResponseEntity.ok(contaService.buscarMinhaConta());
+        return ResponseEntity.ok(service.buscarMinhaConta());
     }
 
     private ResponseEntity<Void> executarComRastro(String correlationId, String traceparent, Runnable acao) {

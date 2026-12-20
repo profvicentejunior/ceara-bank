@@ -1,6 +1,6 @@
-package br.com.unifametro.cearabank.contas.enum;
+package br.com.unifametro.cearabank.contas.enums;
 
-public class Operacao {
+public enum Operacao {
         DEBITO,
         CREDITO
 }

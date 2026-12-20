@@ -1,4 +1,4 @@
-package br.com.cearabank.contas.security;
+package br.com.unifametro.cearabank.contas.security;
 
 import org.springframework.http.HttpStatus;
 import org.springframework.security.core.Authentication;

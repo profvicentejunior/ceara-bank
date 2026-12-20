@@ -18,9 +18,9 @@
     <description>Microserviço responsável pela gestão de Contas, Saldo, e operações atômicas de Débito/Crédito do Ceará Bank.</description>
 
     <properties>
-        <java.version>25</java.version>
-        <maven.compiler.source>25</maven.compiler.source>
-        <maven.compiler.target>25</maven.compiler.target>
+        <java.version>17</java.version>
+        <maven.compiler.source>17</maven.compiler.source>
+        <maven.compiler.target>17</maven.compiler.target>
         <lombok.version>1.18.48</lombok.version>
         <jjwt.version>0.12.6</jjwt.version>
         <jacoco.version>0.8.16</jacoco.version>

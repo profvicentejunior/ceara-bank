@@ -1,9 +1,0 @@
-GROUP,PACKAGE,CLASS,INSTRUCTION_MISSED,INSTRUCTION_COVERED,BRANCH_MISSED,BRANCH_COVERED,LINE_MISSED,LINE_COVERED,COMPLEXITY_MISSED,COMPLEXITY_COVERED,METHOD_MISSED,METHOD_COVERED
-ceara-bank-contas,br.com.unifametro.cearabank.contas.service,ContaService.Operacao,0,15,0,0,0,3,0,1,0,1
-ceara-bank-contas,br.com.unifametro.cearabank.contas.service,ContaService,38,179,9,13,10,39,11,11,2,9
-ceara-bank-contas,br.com.unifametro.cearabank.contas.controller,ContaController,161,0,8,0,25,0,14,0,10,0
-ceara-bank-contas,br.com.unifametro.cearabank.contas.controller,DiagnosticoController,10,0,0,0,4,0,2,0,2,0
-ceara-bank-contas,br.com.unifametro.cearabank.contas.model,IdempotenciaRegistro,0,15,0,0,0,6,0,1,0,1
-ceara-bank-contas,br.com.unifametro.cearabank.contas.model,Conta,0,9,0,0,0,4,0,1,0,1
-ceara-bank-contas,br.com.unifametro.cearabank.contas.filter,TokenValidationFilter,165,0,14,0,36,0,11,0,4,0
-ceara-bank-contas,br.com.unifametro.cearabank,CearaBankContasApplication,8,0,0,0,3,0,2,0,2,0
