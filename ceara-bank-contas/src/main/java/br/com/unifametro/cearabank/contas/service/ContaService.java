@@ -6,6 +6,8 @@ import java.util.UUID;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.http.HttpStatus;
+import org.springframework.security.core.Authentication;
+import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.server.ResponseStatusException;
@@ -19,7 +21,6 @@ import br.com.unifametro.cearabank.contas.model.Conta;
 import br.com.unifametro.cearabank.contas.model.IdempotenciaRegistro;
 import br.com.unifametro.cearabank.contas.repository.ContaRepository;
 import br.com.unifametro.cearabank.contas.repository.IdempotenciaRepository;
-import br.com.unifametro.cearabank.contas.security.SecurityUtils;
 
 @Service
 public class ContaService {
@@ -35,8 +36,12 @@ public class ContaService {
     }
 
     public SaldoResponseDTO consultarSaldo(String contaId) {
-        Conta conta = repository.findById(contaId)
-                .orElseThrow(() -> new IllegalArgumentException("Conta não encontrada."));
+       String chaveConta = (contaId != null) ? contaId.trim() : "";
+        Conta conta = repository.findById(chaveConta)
+                                .or(() -> repository.findByNumeroConta(chaveConta))
+                                .or(() -> repository.findByChavePix(chaveConta))
+                                .orElseThrow(() -> new IllegalArgumentException("Conta de origem não encontrada."));
+
         return new SaldoResponseDTO(conta.getSaldo(), conta.getNomeTitular());
     }
 
@@ -52,7 +57,7 @@ public class ContaService {
 
     @Transactional
     public void processarEstorno(String idempotencyKey, MovimentacaoRequestDTO request) {
-        executarMovimentacao(idempotencyKey, request, Operacao.CREDITO);
+        executarMovimentacao(idempotencyKey, request, Operacao.ESTORNO);
     }
 
     private void executarMovimentacao(String idempotencyKey, MovimentacaoRequestDTO request, Operacao operacao) {
@@ -63,8 +68,11 @@ public class ContaService {
             return;
         }
 
-        Conta conta = repository.findById(request.getContaOrigem())
-                .orElseThrow(() -> new IllegalArgumentException("Conta de origem não encontrada."));
+        String chaveConta = request.getContaOrigem().trim();
+        Conta conta = repository.findById(chaveConta)
+                                .or(() -> repository.findByNumeroConta(chaveConta))
+                                .or(() -> repository.findByChavePix(chaveConta))
+                                .orElseThrow(() -> new IllegalArgumentException("Conta de origem não encontrada."));
 
         BigDecimal valor = request.getValor();
         BigDecimal novoSaldo;
@@ -103,7 +111,7 @@ public class ContaService {
 
     @Transactional
     public ContaResponseDTO criarConta(String idempotencyKey, ContaRequestDTO dto) {
-        String usuarioLogado = SecurityUtils.getUsuarioLogado();
+        String usuarioLogado = obterUsuarioLogado();
         String cpfLimpo = dto.cpf().replaceAll("\\D", "");
 
         if (idempotencyKey != null && !idempotencyKey.isBlank() && idempotenciaRepository.existsById(idempotencyKey)) {
@@ -154,10 +162,19 @@ public class ContaService {
 
     @Transactional(readOnly = true)
     public ContaResponseDTO buscarMinhaConta() {
-        String usuarioLogado = SecurityUtils.getUsuarioLogado();
+        String usuarioLogado = obterUsuarioLogado();
         Conta conta = repository.findByUsuarioId(usuarioLogado)
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Conta não encontrada."));
         return toResponseDTO(conta);
+    }
+
+    private String obterUsuarioLogado() {
+        Authentication authentication = SecurityContextHolder.getContext().getAuthentication();
+        if (authentication == null || !authentication.isAuthenticated() || authentication.getName() == null
+                || "anonymousUser".equals(authentication.getName())) {
+            throw new ResponseStatusException(HttpStatus.UNAUTHORIZED, "Usuário não autenticado.");
+        }
+        return authentication.getName();
     }
 
     private String gerarNumeroConta() {
@@ -167,7 +184,7 @@ public class ContaService {
     }
 
     private ContaResponseDTO toResponseDTO(Conta conta) {
-       return new ContaResponseDTO(
+        return new ContaResponseDTO(
                 UUID.fromString(conta.getId()),
                 conta.getAgencia(),
                 conta.getNumeroConta(),

@@ -7,15 +7,19 @@ import br.com.unifametro.cearabank.transferencia.dto.contas.SaldoResponseDTO;
 import br.com.unifametro.cearabank.transferencia.enums.StatusTransferencia;
 import br.com.unifametro.cearabank.transferencia.model.Transferencia;
 import br.com.unifametro.cearabank.transferencia.repository.TransferenciaRepository;
+import jakarta.servlet.http.HttpServletRequest;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Qualifier;
-import org.springframework.beans.factory.annotation.Value;
+import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatusCode;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.client.HttpClientErrorException;
 import org.springframework.web.client.RestClient;
+import org.springframework.web.context.request.RequestAttributes;
+import org.springframework.web.context.request.RequestContextHolder;
+import org.springframework.web.context.request.ServletRequestAttributes;
 
 import java.math.BigDecimal;
 import java.time.LocalDateTime;
@@ -41,6 +45,8 @@ public class TransferenciaService {
         this.contasRestClient = contasRestClient;
     }
 
+    public record MinhaContaInfo(String id, String numeroConta, String chavePix) {}
+
     // --- MÉTODOS AUXILIARES ---
 
     private TransferenciaResponseDTO toDTO(Transferencia model) {
@@ -61,15 +67,68 @@ public class TransferenciaService {
                 : UUID.randomUUID().toString();
     }
 
+    private String resolverAuthorizationAtual() {
+        RequestAttributes attrs = RequestContextHolder.getRequestAttributes();
+        if (attrs instanceof ServletRequestAttributes servletAttrs) {
+            HttpServletRequest request = servletAttrs.getRequest();
+            String auth = request.getHeader(HttpHeaders.AUTHORIZATION);
+            if (auth != null && !auth.isBlank()) {
+                return auth.trim();
+            }
+        }
+        return null;
+    }
+
+    private MinhaContaInfo buscarMinhaContaOrigem(String remetenteUsername, String correlationId, String traceparent) {
+        try {
+            MinhaContaInfo minhaConta = contasRestClient.get()
+                    .uri("/buscarMinhaConta")
+                    .headers(h -> aplicarHeadersRastro(h, null, correlationId, traceparent))
+                    .retrieve()
+                    .body(MinhaContaInfo.class);
+
+            if (minhaConta != null) {
+                if (minhaConta.chavePix() != null && !minhaConta.chavePix().isBlank()) {
+                    return minhaConta;
+                }
+                if (minhaConta.id() != null && !minhaConta.id().isBlank()) {
+                    return minhaConta;
+                }
+                if (minhaConta.numeroConta() != null && !minhaConta.numeroConta().isBlank()) {
+                    return minhaConta;
+                }
+            }
+        } catch (Exception e) {
+            log.warn("event=minha_conta_lookup_fallback user={} corrId={} msg={}",
+                    remetenteUsername, correlationId, e.getMessage());
+        }
+        return new MinhaContaInfo(remetenteUsername, null, null);
+    }
+
+    private String chaveOrigemEfetiva(MinhaContaInfo minhaConta, String remetenteUsername) {
+        if (minhaConta != null) {
+            if (minhaConta.chavePix() != null && !minhaConta.chavePix().isBlank()) {
+                return minhaConta.chavePix().trim();
+            }
+            if (minhaConta.id() != null && !minhaConta.id().isBlank()) {
+                return minhaConta.id().trim();
+            }
+            if (minhaConta.numeroConta() != null && !minhaConta.numeroConta().isBlank()) {
+                return minhaConta.numeroConta().trim();
+            }
+        }
+        return remetenteUsername;
+    }
+
     // --- LÓGICA DE INTEGRAÇÃO (RESTCLIENT) ---
     @io.github.resilience4j.circuitbreaker.annotation.CircuitBreaker(
             name = "contasService",
             fallbackMethod = "fallbackSaldo"
     )
-    protected BigDecimal consultarSaldo(String username, String correlationId, String traceparent) {
+    protected BigDecimal consultarSaldo(String contaOuPix, String correlationId, String traceparent) {
         try {
             SaldoResponseDTO response = contasRestClient.get()
-                    .uri("/saldo/{username}", username)
+                    .uri("/saldo/{id}", contaOuPix)
                     .headers(h -> aplicarHeadersRastro(h, null, correlationId, traceparent))
                     .retrieve()
                     .body(SaldoResponseDTO.class);
@@ -85,7 +144,7 @@ public class TransferenciaService {
         }
     }
 
-    private BigDecimal fallbackSaldo(String username, String correlationId, String traceparent, Throwable ex) {
+    private BigDecimal fallbackSaldo(String contaOuPix, String correlationId, String traceparent, Throwable ex) {
         if (ex instanceof IllegalArgumentException iae) {
             throw iae;
         }
@@ -95,9 +154,9 @@ public class TransferenciaService {
         throw new IllegalStateException("Serviço de contas indisponível na consulta de saldo.", ex);
     }
 
-    protected void realizarDebito(String conta, TransferenciaRequestDTO request, String idemKey, String corrId, String traceparent) {
+    protected void realizarDebito(String contaOrigem, TransferenciaRequestDTO request, String idemKey, String corrId, String traceparent) {
         MovimentacaoRequestDTO movimentacao = new MovimentacaoRequestDTO(
-                conta,
+                contaOrigem,
                 request.getValor(),
                 request.getTipo().name() + "_DEBITO",
                 request.getDescricao() != null ? request.getDescricao() : "Transferência " + request.getTipo().name()
@@ -116,9 +175,9 @@ public class TransferenciaService {
         enviarMovimentacao("/creditar", movimentacao, idemKey, corrId, traceparent, "CREDITO");
     }
 
-    protected void realizarEstorno(String conta, TransferenciaRequestDTO request, String idemKey, String corrId, String traceparent) {
+    protected void realizarEstorno(String contaOrigem, TransferenciaRequestDTO request, String idemKey, String corrId, String traceparent) {
         MovimentacaoRequestDTO movimentacao = new MovimentacaoRequestDTO(
-                conta,
+                contaOrigem,
                 request.getValor(),
                 request.getTipo().name() + "_ESTORNO",
                 "Compensação SAGA - " + (request.getDescricao() != null ? request.getDescricao() : request.getTipo().name())
@@ -157,10 +216,14 @@ public class TransferenciaService {
     }
 
     private void aplicarHeadersRastro(
-            org.springframework.http.HttpHeaders headers,
+            HttpHeaders headers,
             String idemKey,
             String corrId,
             String traceparent) {
+        String authorization = resolverAuthorizationAtual();
+        if (authorization != null && !authorization.isBlank()) {
+            headers.set(HttpHeaders.AUTHORIZATION, authorization);
+        }
         if (idemKey != null && !idemKey.isBlank()) {
             headers.set("Idempotency-Key", idemKey);
         }
@@ -206,11 +269,14 @@ public class TransferenciaService {
             }
         }
 
+        MinhaContaInfo minhaConta = buscarMinhaContaOrigem(remetenteUsername, corrId, traceparent);
+        String contaOrigemRef = chaveOrigemEfetiva(minhaConta, remetenteUsername);
+
         Transferencia tx = new Transferencia();
         tx.setIdempotencyKey(idempotencyKey);
         tx.setCorrelationId(corrId);
         tx.setTraceparent(traceparent);
-        tx.setContaOrigem(remetenteUsername);
+        tx.setContaOrigem(contaOrigemRef);
         tx.setContaDestino(dto.getDocumentoDestinatario() + " - " + dto.getContaDestinatario());
         tx.setValor(dto.getValor());
         tx.setTipo(dto.getTipo());
@@ -218,15 +284,15 @@ public class TransferenciaService {
         tx.setStatus(StatusTransferencia.PENDENTE);
         tx = repository.save(tx);
 
-        BigDecimal saldoAtual = consultarSaldo(remetenteUsername, corrId, traceparent);
+        BigDecimal saldoAtual = consultarSaldo(contaOrigemRef, corrId, traceparent);
         if (saldoAtual.compareTo(dto.getValor()) < 0) {
             tx.setStatus(StatusTransferencia.FALHA);
             repository.save(tx);
             throw new IllegalArgumentException("Saldo insuficiente. Saldo atual: R$" + saldoAtual);
         }
 
-        // Passo 1: Débito na origem
-        realizarDebito(remetenteUsername, dto, baseKey + ":DEB", corrId, traceparent);
+        // Passo 1: Débito na origem (PIX da conta do usuário logado, com fallback pro ID/conta)
+        realizarDebito(contaOrigemRef, dto, baseKey + ":DEB", corrId, traceparent);
 
         // Passo 2: Crédito no destino (com compensação SAGA se falhar)
         try {
@@ -237,7 +303,7 @@ public class TransferenciaService {
         } catch (Exception e) {
             log.warn("event=saga_credit_failed corrId={} idTx={} idem={}", corrId, tx.getId(), baseKey);
             try {
-                realizarEstorno(remetenteUsername, dto, baseKey + ":EST", corrId, traceparent);
+                realizarEstorno(contaOrigemRef, dto, baseKey + ":EST", corrId, traceparent);
                 tx.setStatus(StatusTransferencia.ESTORNADA);
                 repository.save(tx);
                 log.info("event=saga_compensated corrId={} idTx={} idem={}", corrId, tx.getId(), baseKey);
@@ -287,8 +353,9 @@ public class TransferenciaService {
             String remetenteUsername,
             TransferenciaRequestDTO dto,
             LocalDateTime dataAgendamento) {
+        MinhaContaInfo minhaConta = buscarMinhaContaOrigem(remetenteUsername, UUID.randomUUID().toString(), null);
         Transferencia agendada = new Transferencia();
-        agendada.setContaOrigem(remetenteUsername);
+        agendada.setContaOrigem(chaveOrigemEfetiva(minhaConta, remetenteUsername));
         agendada.setContaDestino(dto.getDocumentoDestinatario() + " - " + dto.getContaDestinatario());
         agendada.setValor(dto.getValor());
         agendada.setTipo(dto.getTipo());

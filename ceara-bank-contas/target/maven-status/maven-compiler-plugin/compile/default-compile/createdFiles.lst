@@ -1,10 +1,12 @@
 br\com\unifametro\cearabank\contas\repository\ContaRepository.class
-br\com\unifametro\cearabank\contas\model\IdempotenciaRegistro.class
 br\com\unifametro\cearabank\contas\security\SecurityUtils.class
 br\com\unifametro\cearabank\contas\config\AuthContext.class
 br\com\unifametro\cearabank\contas\dto\ContaResponseDTO.class
 br\com\unifametro\cearabank\contas\dto\seguranca\TokenValidationResponse.class
 br\com\unifametro\cearabank\contas\model\Conta.class
+br\com\unifametro\cearabank\contas\filter\TokenValidationFilter.class
+br\com\unifametro\cearabank\contas\enums\Operacao.class
+br\com\unifametro\cearabank\contas\model\IdempotenciaRegistro.class
 br\com\unifametro\cearabank\CearaBankContasApplication.class
 br\com\unifametro\cearabank\contas\dto\MovimentacaoRequestDTO.class
 br\com\unifametro\cearabank\contas\enums\TipoConta.class
@@ -13,10 +15,8 @@ br\com\unifametro\cearabank\contas\controller\ContaController.class
 br\com\unifametro\cearabank\contas\controller\DiagnosticoController.class
 br\com\unifametro\cearabank\contas\config\OpenApiConfig.class
 br\com\unifametro\cearabank\contas\dto\ContaRequestDTO.class
-br\com\unifametro\cearabank\contas\filter\TokenValidationFilter.class
 br\com\unifametro\cearabank\contas\dto\SaldoResponseDTO.class
 br\com\unifametro\cearabank\contas\repository\IdempotenciaRepository.class
 br\com\unifametro\cearabank\contas\config\RestTemplateConfig$TokenInterceptor.class
 br\com\unifametro\cearabank\contas\config\RestTemplateConfig.class
-br\com\unifametro\cearabank\contas\enums\Operacao.class
 br\com\unifametro\cearabank\contas\config\SecurityConfig.class

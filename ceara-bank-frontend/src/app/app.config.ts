@@ -1,12 +1,14 @@
-import { ApplicationConfig, provideZoneChangeDetection } from '@angular/core';
-import { provideRouter, Routes } from '@angular/router'; // Importamos 'Routes'
+import { ApplicationConfig, LOCALE_ID } from '@angular/core';
+import { provideHttpClient, withInterceptors } from '@angular/common/http';
+import { registerLocaleData } from '@angular/common';
+import localePt from '@angular/common/locales/pt';
+import { bearerInterceptor } from './interceptors/bearer.interceptor';
 
-// Definimos explicitamente que é um array de Routes (o que resolve o erro TS7034/TS7005)
-const routes: Routes = []; 
+registerLocaleData(localePt);
 
 export const appConfig: ApplicationConfig = {
   providers: [
-    provideZoneChangeDetection({ eventCoalescing: true }),
-    provideRouter(routes)
+    { provide: LOCALE_ID, useValue: 'pt-BR' },
+    provideHttpClient(withInterceptors([bearerInterceptor]))
   ]
 };

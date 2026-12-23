@@ -41,7 +41,7 @@ management:
 
 microservicos:
   security:
-    url-validacao-token: ${SECURITY_VALIDATE_URL:http://localhost:8081/v1/seguranca/validarToken}
+    url-validacao-token: ${SECURITY_VALIDATE_URL:http://localhost:8082/v1/seguranca/validarToken}
   contas:
     url: ${CONTAS_BASE_URL:http://localhost:8081/api/v1/contas}
     connect-timeout-ms: ${CONTAS_CONNECT_TIMEOUT_MS:2000}
@@ -49,7 +49,8 @@ microservicos:
 
 service:
   notificacao:
-    url: ${NOTIFICACAO_SERVICE_URL:http://localhost:8081}
+    enabled: ${NOTIFICACAO_SERVICE_ENABLED:false}
+    url: ${NOTIFICACAO_SERVICE_URL:http://localhost:8085}
 
 resilience4j:
   circuitbreaker:

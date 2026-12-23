@@ -9,10 +9,9 @@ import lombok.Data;
 import lombok.NoArgsConstructor;
 import br.com.unifametro.cearabank.transferencia.enums.TipoTransferencia;
 
-
-@Data 
-@NoArgsConstructor 
-@AllArgsConstructor 
+@Data
+@NoArgsConstructor
+@AllArgsConstructor
 public class TransferenciaRequestDTO {
 
     @NotBlank(message = "O CPF/CNPJ do destinatário é obrigatório.")
@@ -20,7 +19,7 @@ public class TransferenciaRequestDTO {
 
     @NotBlank(message = "O código do banco destinatário é obrigatório.")
     private String codigoBancoDestinatario; // Ex: 001 (BB), 104 (Caixa), etc.
-    
+
     @NotBlank(message = "O número da agência do destinatário é obrigatório.")
     private String agenciaDestinatario;
 
@@ -35,5 +34,5 @@ public class TransferenciaRequestDTO {
 
     @NotNull(message = "O tipo da transferência é obrigatório (PIX, TED, DOC)")
     private TipoTransferencia tipo;
-    
+
 }

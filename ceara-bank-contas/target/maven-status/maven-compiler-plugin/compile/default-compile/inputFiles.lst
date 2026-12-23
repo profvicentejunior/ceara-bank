@@ -12,6 +12,7 @@ C:\Projetos\ceara-bank\ceara-bank-contas\src\main\java\br\com\unifametro\cearaba
 C:\Projetos\ceara-bank\ceara-bank-contas\src\main\java\br\com\unifametro\cearabank\contas\dto\seguranca\TokenValidationResponse.java
 C:\Projetos\ceara-bank\ceara-bank-contas\src\main\java\br\com\unifametro\cearabank\contas\enums\Operacao.java
 C:\Projetos\ceara-bank\ceara-bank-contas\src\main\java\br\com\unifametro\cearabank\contas\enums\TipoConta.java
+C:\Projetos\ceara-bank\ceara-bank-contas\src\main\java\br\com\unifametro\cearabank\contas\filter\CorrelationIdFilter.java
 C:\Projetos\ceara-bank\ceara-bank-contas\src\main\java\br\com\unifametro\cearabank\contas\filter\TokenValidationFilter.java
 C:\Projetos\ceara-bank\ceara-bank-contas\src\main\java\br\com\unifametro\cearabank\contas\model\Conta.java
 C:\Projetos\ceara-bank\ceara-bank-contas\src\main\java\br\com\unifametro\cearabank\contas\model\IdempotenciaRegistro.java

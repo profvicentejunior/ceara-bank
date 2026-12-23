@@ -1,8 +1,6 @@
 import { bootstrapApplication } from '@angular/platform-browser';
-import { App } from './app/app.component';
+import { appConfig } from './app/app.config';
+import { AppComponent } from './app/app.component';
 
-// Este arquivo é crucial. Ele diz ao Angular para iniciar a aplicação
-// usando o componente 'App' (que está em app.component.ts) como raiz.
-
-bootstrapApplication(App)
+bootstrapApplication(AppComponent, appConfig)
   .catch((err) => console.error(err));

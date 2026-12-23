@@ -98,7 +98,7 @@ public class ContaController {
         return ResponseEntity.status(HttpStatus.CREATED).body(response);
     }
 
-    @GetMapping("/me")
+    @GetMapping("/buscarMinhaConta")
     public ResponseEntity<ContaResponseDTO> buscarMinhaConta() {
         return ResponseEntity.ok(service.buscarMinhaConta());
     }

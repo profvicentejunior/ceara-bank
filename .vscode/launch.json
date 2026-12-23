@@ -6,6 +6,13 @@
     "configurations": [
         {
             "type": "java",
+            "name": "CearaBankTransferApplication",
+            "request": "launch",
+            "mainClass": "br.com.unifametro.cearabank.CearaBankTransferApplication",
+            "projectName": "br.com.unifametro-ceara-bank-transfer"
+        },
+        {
+            "type": "java",
             "name": "CearaBankContasApplication",
             "request": "launch",
             "mainClass": "br.com.unifametro.cearabank.CearaBankContasApplication",

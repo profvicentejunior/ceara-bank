@@ -16,4 +16,9 @@ public interface ContaRepository extends JpaRepository<Conta, String> {
 
     boolean existsByCpfTitular(String cpfTitular);
     Optional<Conta> findByUsuarioId(String usuarioId);
+
+    Optional<Conta> findByNumeroConta(String numeroConta);
+
+    Optional<Conta> findByChavePix(String chavePix);
+    
 }

@@ -1,10 +1,18 @@
 package br.com.unifametro.cearabank.transferencia.service;
 
-import br.com.unifametro.cearabank.transferencia.model.Transferencia;
-import br.com.unifametro.cearabank.dto.notificacao.NotificacaoRequestDTO;
+import java.math.BigDecimal;
+import java.time.LocalDateTime;
+
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Value;
+import org.springframework.http.HttpEntity;
+import org.springframework.http.HttpHeaders;
+import org.springframework.http.MediaType;
 import org.springframework.stereotype.Service;
 import org.springframework.web.client.RestTemplate;
+
+import br.com.unifametro.cearabank.transferencia.model.Transferencia;
 
 /**
  * Serviço responsável pela integração com o microserviço de Notificação via HTTP (REST).
@@ -12,41 +20,69 @@ import org.springframework.web.client.RestTemplate;
 @Service
 public class NotificacaoIntegratorService {
 
+    private static final Logger log = LoggerFactory.getLogger(NotificacaoIntegratorService.class);
+
     private final RestTemplate restTemplate;
+    private final String notificacaoServiceUrl;
+    private final boolean notificacaoEnabled;
 
-    // URL base do serviço Notificacao, lido do application.properties
-    @Value("${service.notificacao.url:http://localhost:8081}") 
-    private String notificacaoServiceUrl; 
-
-    public NotificacaoIntegratorService(RestTemplate restTemplate) {
+    public NotificacaoIntegratorService(
+            RestTemplate restTemplate,
+            @Value("${service.notificacao.url:http://localhost:8085}") String notificacaoServiceUrl,
+            @Value("${service.notificacao.enabled:true}") boolean notificacaoEnabled) {
         this.restTemplate = restTemplate;
+        this.notificacaoServiceUrl = notificacaoServiceUrl;
+        this.notificacaoEnabled = notificacaoEnabled;
     }
+
+    public record NotificacaoRequestDTO(
+            String transferenciaId,
+            String contaOrigem,
+            String contaDestino,
+            BigDecimal valor,
+            LocalDateTime dataHora,
+            String status
+    ) {}
 
     /**
      * Converte o objeto Transferencia em um DTO de Notificação e envia via REST.
+     *
      * @param transferencia O objeto Transferencia concluído.
      */
     public void notificarAssincronamente(Transferencia transferencia) {
-        // Mapeamento da Entidade Transferencia para o DTO de Requisição de Notificação
+        if (!notificacaoEnabled || transferencia == null) {
+            return;
+        }
+
         NotificacaoRequestDTO notificacaoDTO = new NotificacaoRequestDTO(
-            transferencia.getId(),
-            transferencia.getContaOrigem(),
-            transferencia.getContaDestino(),
-            transferencia.getValor(),
-            transferencia.getDataHora(),
-            transferencia.getStatus().name()
+                transferencia.getId(),
+                transferencia.getContaOrigem(),
+                transferencia.getContaDestino(),
+                transferencia.getValor(),
+                transferencia.getDataHora(),
+                transferencia.getStatus() != null ? transferencia.getStatus().name() : null
         );
 
         String url = notificacaoServiceUrl + "/notificacoes/enviar-para-fila";
-        
+
         try {
-            // A chamada é não-bloqueante do ponto de vista do Transferencia Service, 
-            // pois o Notificacao Service apenas enfileira e retorna 202 Accepted.
-            restTemplate.postForEntity(url, notificacaoDTO, String.class);
-            System.out.println("LOG INTEGRACAO: Requisição de notificação enviada com sucesso para: " + url);
+            HttpHeaders headers = new HttpHeaders();
+            headers.setContentType(MediaType.APPLICATION_JSON);
+            if (transferencia.getCorrelationId() != null && !transferencia.getCorrelationId().isBlank()) {
+                headers.set("X-Correlation-Id", transferencia.getCorrelationId());
+            }
+            if (transferencia.getTraceparent() != null && !transferencia.getTraceparent().isBlank()) {
+                headers.set("traceparent", transferencia.getTraceparent());
+            }
+
+            HttpEntity<NotificacaoRequestDTO> request = new HttpEntity<>(notificacaoDTO, headers);
+            restTemplate.postForEntity(url, request, String.class);
+            log.info("event=notificacao_enviada url={} idTx={} corrId={}",
+                    url, transferencia.getId(), transferencia.getCorrelationId());
         } catch (Exception e) {
-            // Logamos a falha, mas NÃO falhamos a transação principal (é um erro secundário)
-            System.err.println("LOG INTEGRACAO ERRO: Falha ao chamar o Notificacao Service: " + e.getMessage());
+            // Falha secundária: não pode quebrar a transferência SAGA já concluída.
+            log.warn("event=notificacao_falhou url={} idTx={} corrId={} msg={}",
+                    url, transferencia.getId(), transferencia.getCorrelationId(), e.getMessage());
         }
     }
 }
